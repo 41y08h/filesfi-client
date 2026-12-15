@@ -1,0 +1,8 @@
+[build]
+  command = "yarn build"
+  publish = "out"
+
+# Pin the Next.js Runtime to the version in package.json (v5) so the outdated
+# plugin installed from the Netlify UI isn't used.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
