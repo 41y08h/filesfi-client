@@ -23,6 +23,7 @@
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
+    "@netlify/plugin-nextjs": "^5.16.11",
     "@types/node": "^20.17.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
