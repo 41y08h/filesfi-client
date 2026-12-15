@@ -24,38 +24,35 @@ const ImagePreviewModal: FC<Props> = ({ file, onClose, onSave }) => {
       <Dialog as="div" className="relative z-50" onClose={onClose}>
         <TransitionChild
           as={Fragment}
-          enter="ease-out duration-200"
+          enter="ease-in duration-200 transition-opacity"
           enterFrom="opacity-0"
           enterTo="opacity-100"
-          leave="ease-in duration-150"
+          leave="ease-out duration-150 transition-opacity"
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div
-            className="fixed inset-0 bg-[#1D1C1A]/75"
-            aria-hidden="true"
-          />
+          <div className="fixed inset-0 bg-black/80" aria-hidden="true" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-y-auto">
           <div className="flex min-h-full items-center justify-center p-4">
             <TransitionChild
               as={Fragment}
-              enter="ease-out duration-200"
+              enter="transition-all duration-200 ease-in"
               enterFrom="opacity-0 scale-95"
               enterTo="opacity-100 scale-100"
-              leave="ease-in duration-150"
+              leave="transition-all duration-150 ease-out"
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <DialogPanel className="w-full max-w-3xl rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] p-4 shadow-xl">
-                <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#DDD8CD] dark:border-[#2E2D29]">
+              <DialogPanel className="bg-gray-200 p-4 rounded-lg max-w-3xl w-full shadow-xl">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-gray-300">
                   <div className="min-w-0">
-                    <DialogTitle className="truncate text-sm font-semibold">
+                    <DialogTitle className="truncate text-sm font-bold">
                       {file?.name}
                     </DialogTitle>
                     {file && (
-                      <p className="text-xs text-[#5C5952] dark:text-[#A5A096]">
+                      <p className="text-xs text-gray-600">
                         {formatFileSize(file.size)}
                       </p>
                     )}
@@ -65,9 +62,9 @@ const ImagePreviewModal: FC<Props> = ({ file, onClose, onSave }) => {
                       <button
                         type="button"
                         onClick={() => onSave(file.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#275D48] hover:bg-[#1E4B3A] px-3 py-1.5 text-xs font-medium text-white transition"
+                        className="inline-flex items-center gap-1.5 bg-blue-800 hover:bg-blue-900 px-3 py-1.5 rounded-lg text-xs text-white transition"
                       >
-                        <Download className="h-3.5 w-3.5" />
+                        <Download className="w-3.5 h-3.5" />
                         Save
                       </button>
                     )}
@@ -75,15 +72,15 @@ const ImagePreviewModal: FC<Props> = ({ file, onClose, onSave }) => {
                       type="button"
                       aria-label="Close preview"
                       onClick={onClose}
-                      className="rounded-lg p-1.5 text-[#5C5952] hover:bg-[#ECE9E1] dark:hover:bg-[#2A2925] transition"
+                      className="p-1.5 rounded-lg hover:bg-gray-300 transition"
                     >
-                      <X className="h-4 w-4" />
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
                 {file?.previewUrl && (
-                  <div className="mt-3 flex items-center justify-center rounded-lg bg-[#1D1C1A] p-2 max-h-[75vh] overflow-hidden">
+                  <div className="mt-3 flex items-center justify-center rounded-lg bg-black p-2 max-h-[75vh] overflow-hidden">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={file.previewUrl}

@@ -1,25 +1,29 @@
 import "../styles/globals.css";
 import type { AppProps } from "next/app";
-import { DM_Sans, JetBrains_Mono } from "next/font/google";
+import { Inter } from "next/font/google";
 import Layout from "../components/Layout";
-import { ThemeProvider } from "../providers/ThemeProvider";
 import { WebSocketProvider } from "../providers/WebSocketProvider";
 import { WebRTCProvider } from "../providers/WebRTCProvider";
 
-const dmSans = DM_Sans({
+const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-sans",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
+  variable: "--font-inter",
+  display: "swap",
 });
 
 export default function App({ Component, pageProps }: AppProps) {
   return (
-    <div className={`${dmSans.variable} ${jetbrainsMono.variable} font-sans`}>
-      <ThemeProvider>
+    <>
+      <style jsx global>{`
+        :root {
+          --font-inter: ${inter.style.fontFamily};
+        }
+        html,
+        body {
+          font-family: ${inter.style.fontFamily};
+        }
+      `}</style>
+      <div className={`${inter.className} ${inter.variable} font-sans`}>
         <WebSocketProvider>
           <WebRTCProvider>
             <Layout>
@@ -27,7 +31,7 @@ export default function App({ Component, pageProps }: AppProps) {
             </Layout>
           </WebRTCProvider>
         </WebSocketProvider>
-      </ThemeProvider>
-    </div>
+      </div>
+    </>
   );
 }

@@ -83,7 +83,6 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     if (socket.connected) {
       socket.emit("join");
     } else {
-      setSocketStatus("connecting");
       socket.connect();
     }
 

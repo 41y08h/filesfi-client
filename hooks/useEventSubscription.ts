@@ -6,7 +6,10 @@ export default function useEventSubscription<T extends unknown[] = unknown[]>(
   listener: (...args: T) => unknown
 ): void {
   const listenerRef = useRef(listener);
-  listenerRef.current = listener;
+
+  useEffect(() => {
+    listenerRef.current = listener;
+  });
 
   useEffect(() => {
     const handler = (...args: T) => {

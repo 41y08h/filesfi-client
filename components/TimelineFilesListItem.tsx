@@ -1,5 +1,5 @@
 import React, { FC } from "react";
-import { Download, X } from "lucide-react";
+import { Download, XCircle } from "lucide-react";
 import { TimelineFile } from "../interfaces/call";
 import formatFileSize, { formatEta, formatSpeed } from "../utils/formatFileSize";
 import FileTypeIcon from "./FileTypeIcon";
@@ -20,102 +20,100 @@ const TimelineFilesListItem: FC<Props> = ({
   onPreview,
 }) => {
   const isUp = file.direction === "up";
+  const transportStatus = isUp ? "Sent" : "Received";
   const roundedProgress = Math.min(100, Math.max(0, Math.round(file.progress)));
 
-  let statusText = isUp ? "Sent" : "Received";
-  if (file.status === "cancelled") statusText = "Cancelled";
-  else if (file.status === "error") statusText = "Interrupted";
-  else if (file.status === "transferring") {
-    statusText = `${isUp ? "Sending" : "Receiving"} ${roundedProgress}%`;
-  }
-
   return (
-    <div className="rounded-lg border border-[#DDD8CD] dark:border-[#2E2D29] bg-[#EFECE5]/75 dark:bg-[#171715] px-3.5 py-3">
-      <div className="flex items-center gap-3">
+    <div className="w-full border shadow rounded-lg bg-slate-100 mb-2.5 overflow-hidden">
+      <div className="flex justify-between items-center p-4 border-b border-gray-200">
         {file.previewUrl ? (
           <button
             type="button"
             onClick={() => onPreview(file)}
             title="Preview image"
-            className="h-10 w-10 rounded-lg overflow-hidden border border-[#CFCAC0] dark:border-[#34332E] flex-shrink-0 bg-[#1D1C1A] hover:opacity-85 transition"
+            className="w-9 h-9 rounded-md overflow-hidden border border-gray-300 flex-shrink-0 bg-black hover:opacity-85 transition"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={file.previewUrl}
               alt={file.name}
-              className="h-full w-full object-cover"
+              className="w-full h-full object-cover"
             />
           </button>
         ) : (
           <FileTypeIcon mimeType={file.mimeType} filename={file.name} />
         )}
 
-        <div className="flex-1 min-w-0">
+        <div className="ml-3 min-w-0 flex-1">
           <p
             title={file.relativePath}
-            className="truncate text-sm font-medium"
+            className="text-sm overflow-hidden text-ellipsis whitespace-nowrap"
           >
             {file.name}
           </p>
-          <p className="mt-0.5 text-xs text-[#5C5952] dark:text-[#A5A096] tabular-nums truncate">
-            <span>{formatFileSize(file.size)}</span>
-            <span className="mx-1.5">·</span>
-            <span
-              className={
-                file.status === "error"
-                  ? "text-rose-600 dark:text-rose-400"
-                  : file.status === "completed" && !isUp
-                  ? "text-[#275D48] dark:text-emerald-400 font-medium"
-                  : ""
-              }
-            >
-              {statusText}
-            </span>
-            {file.status === "transferring" && file.speedBps > 0 && (
-              <span>
-                {" "}
-                · {formatSpeed(file.speedBps)}
-                {file.etaSeconds ? ` · ${formatEta(file.etaSeconds)}` : ""}
-              </span>
-            )}
-          </p>
+          {file.relativePath !== file.name && (
+            <p className="text-xs text-gray-500 truncate">
+              {file.relativePath}
+            </p>
+          )}
         </div>
 
-        {file.status === "transferring" && (
-          <button
-            type="button"
-            onClick={() =>
-              isUp ? onStopSending(file.id) : onStopReceiving(file.id)
-            }
-            aria-label={`Cancel ${file.name}`}
-            title="Cancel"
-            className="rounded-lg p-1.5 text-[#6E6A61] hover:bg-[#E2DFD5] dark:hover:bg-[#292824] hover:text-rose-600 transition flex-shrink-0"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )}
-
-        {file.direction === "down" && file.status === "completed" && (
-          <button
-            type="button"
-            onClick={() => onSave(file.id)}
-            aria-label={`Save ${file.name}`}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#275D48] hover:bg-[#1E4B3A] px-3 py-1.5 text-xs font-medium text-white transition flex-shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Save
-          </button>
-        )}
+        <small className="ml-2 flex-shrink-0">
+          {formatFileSize(file.size)}
+        </small>
       </div>
 
       {file.status === "transferring" && (
-        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#DDD8CD] dark:bg-[#2A2925]">
+        <div className="w-full h-1 bg-gray-300">
           <div
-            className="h-full rounded-full bg-[#275D48] dark:bg-emerald-400 transition-[width] duration-150 ease-out"
+            className="h-full bg-blue-800 transition-[width] duration-150 ease-out"
             style={{ width: `${roundedProgress}%` }}
           />
         </div>
       )}
+
+      <div className="p-2 px-3 flex justify-between items-center bg-gray-200 min-h-[2.25rem]">
+        <small className="text-gray-700">
+          {file.status === "cancelled"
+            ? "Cancelled"
+            : file.status === "error"
+            ? "Interrupted"
+            : file.status === "transferring"
+            ? `${roundedProgress}% ${transportStatus}${
+                file.speedBps > 0 ? ` · ${formatSpeed(file.speedBps)}` : ""
+              }${file.etaSeconds ? ` · ${formatEta(file.etaSeconds)}` : ""}`
+            : transportStatus}
+        </small>
+
+        <div>
+          {file.status === "transferring" ? (
+            <button
+              type="button"
+              onClick={() =>
+                isUp ? onStopSending(file.id) : onStopReceiving(file.id)
+              }
+              aria-label={`Cancel ${file.name}`}
+              title="Cancel"
+              className="text-gray-700 hover:text-red-700 transition"
+            >
+              <XCircle className="w-4 h-4" />
+            </button>
+          ) : (
+            file.direction === "down" &&
+            file.status === "completed" && (
+              <button
+                type="button"
+                onClick={() => onSave(file.id)}
+                aria-label={`Download ${file.name}`}
+                title="Save file"
+                className="text-gray-800 hover:text-blue-800 transition"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            )
+          )}
+        </div>
+      </div>
     </div>
   );
 };

@@ -50,9 +50,9 @@ const PeerMessagesPanel: FC<Props> = ({ messages, onSendMessage }) => {
   }
 
   return (
-    <section className="rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] paper-card overflow-hidden">
+    <div className="mt-3 md:mt-4 bg-gray-100 border border-gray-300 rounded-lg overflow-hidden">
       {messages.length > 0 && (
-        <div className="max-h-52 overflow-y-auto subtle-scroll p-3.5 space-y-2 border-b border-[#DDD8CD] dark:border-[#2E2D29]">
+        <div className="max-h-52 overflow-y-auto p-3 space-y-2 border-b border-gray-300">
           {messages.map((msg) => {
             const isUp = msg.direction === "up";
             return (
@@ -63,10 +63,10 @@ const PeerMessagesPanel: FC<Props> = ({ messages, onSendMessage }) => {
                 }`}
               >
                 <div
-                  className={`max-w-[82%] rounded-xl px-3.5 py-2 text-sm whitespace-pre-wrap break-words ${
+                  className={`max-w-[82%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words ${
                     isUp
-                      ? "bg-[#1D1C1A] text-[#F5F2EB] dark:bg-[#2F2E2A]"
-                      : "bg-[#E6E2D8] text-[#1D1C1A] dark:bg-[#292824] dark:text-[#F2EFE9]"
+                      ? "bg-blue-800 text-white"
+                      : "bg-white border border-gray-300 text-gray-900"
                   }`}
                 >
                   {renderMessageWithLinks(msg.text)}
@@ -76,12 +76,12 @@ const PeerMessagesPanel: FC<Props> = ({ messages, onSendMessage }) => {
                   onClick={() => handleCopy(msg)}
                   aria-label="Copy message"
                   title="Copy"
-                  className="rounded-lg p-1.5 text-[#6E6A61] hover:bg-[#ECE9E1] dark:hover:bg-[#2A2925] transition flex-shrink-0"
+                  className="p-1.5 text-gray-500 hover:text-gray-900 flex-shrink-0"
                 >
                   {copiedId === msg.id ? (
-                    <Check className="h-3.5 w-3.5 text-[#275D48] dark:text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 text-green-700" />
                   ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                    <Copy className="w-3.5 h-3.5" />
                   )}
                 </button>
               </div>
@@ -90,26 +90,26 @@ const PeerMessagesPanel: FC<Props> = ({ messages, onSendMessage }) => {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-2.5">
+      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-2">
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Send a message or link..."
           aria-label="Send a message or link"
-          className="flex-1 min-w-0 bg-transparent px-2.5 py-1.5 text-sm placeholder:text-[#8E897E] focus:outline-none"
+          className="flex-1 min-w-0 bg-white border border-gray-300 rounded-lg px-3 py-1.5 text-sm outline-2 outline-blue-800"
         />
         <button
           type="submit"
           disabled={!draft.trim()}
           aria-label="Send message"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D1C1A] dark:bg-[#F2EFE9] hover:opacity-90 disabled:opacity-35 px-3.5 py-1.5 text-xs font-medium text-[#F7F5F0] dark:text-[#1D1C1A] transition"
+          className="inline-flex items-center gap-1.5 bg-blue-800 hover:bg-blue-900 disabled:opacity-45 text-white px-3.5 py-1.5 rounded-lg text-sm font-light transition"
         >
-          <Send className="h-3.5 w-3.5" />
+          <Send className="w-3.5 h-3.5" />
           Send
         </button>
       </form>
-    </section>
+    </div>
   );
 };
 

@@ -1,8 +1,9 @@
 import React, { FC, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
-  FolderOpen,
-  Inbox,
+  FileX,
+  Folder,
+  Link2,
   Loader2,
   PhoneOff,
   Trash2,
@@ -47,7 +48,6 @@ const Home: FC = () => {
   useEffect(() => {
     if (signalingState !== "connected") {
       dragDepthRef.current = 0;
-      setIsWindowDragging(false);
       return;
     }
 
@@ -92,6 +92,7 @@ const Home: FC = () => {
     window.addEventListener("drop", handleDropBubble);
 
     return () => {
+      dragDepthRef.current = 0;
       window.removeEventListener("dragenter", handleDragEnter);
       window.removeEventListener("dragover", handleDragOver);
       window.removeEventListener("dragleave", handleDragLeave);
@@ -148,11 +149,11 @@ const Home: FC = () => {
   if (signalingState !== "connected") return <ConnectScreen />;
 
   return (
-    <div className="flex-1 flex flex-col px-4 py-5 sm:px-6 sm:py-6 space-y-4">
-      {isWindowDragging && (
-        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-[#1D1C1A]/35 backdrop-blur-sm border-2 border-dashed border-[#275D48] m-3 rounded-xl">
-          <div className="rounded-xl bg-[#1D1C1A] text-[#F5F2EB] px-6 py-4 shadow-xl border border-[#34332E] flex items-center gap-3">
-            <UploadCloud className="h-5 w-5 text-emerald-400" />
+    <div className="px-3 py-5 md:py-14 md:px-36 flex-grow flex flex-col">
+      {signalingState === "connected" && isWindowDragging && (
+        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/40 border-4 border-dashed border-blue-800 m-3 rounded-lg">
+          <div className="rounded-lg bg-gray-900 text-white px-6 py-4 shadow-xl flex items-center gap-3">
+            <UploadCloud className="w-5 h-5" />
             <span className="text-sm font-medium">
               Drop files or folders to send to {peerID}
             </span>
@@ -178,90 +179,89 @@ const Home: FC = () => {
         onSave={saveFile}
       />
 
-      {/* Paired Devices Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] px-4 py-3 paper-card">
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          <div className="inline-flex items-center gap-2 rounded-lg bg-[#1D1C1A] text-[#F5F2EB] px-3 py-1.5">
-            <span className="text-[11px] text-[#B7B2A8]">You</span>
-            <span className="font-mono text-sm font-medium">{id}</span>
+      {/* Top Connection Row & Scenic Dropzone */}
+      <div className="flex flex-col w-full md:flex-row">
+        <div className="flex flex-col items-center md:items-start">
+          <div className="flex items-center justify-between w-full mb-3 md:mb-0">
+            <div className="flex items-center">
+              <Link2 className="w-6 h-6 mr-2" />
+              <p className="font-light">Connected</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleDisconnectClick}
+              title="Disconnect"
+              className="inline-flex items-center gap-1 rounded-md border border-gray-400 bg-white hover:bg-gray-100 px-2.5 py-1 text-xs text-gray-800 transition md:ml-3"
+            >
+              <PhoneOff className="w-3.5 h-3.5" />
+              Disconnect
+            </button>
           </div>
 
-          <span className="text-xs text-[#6D6960] dark:text-[#A5A096]">
-            ⇄
-          </span>
-
-          <div className="inline-flex items-center gap-2 rounded-lg bg-[#275D48] text-white px-3 py-1.5">
-            <span className="text-[11px] text-white/80">Peer</span>
-            <span className="font-mono text-sm font-medium">{peerID}</span>
+          <div className="flex items-center text-2xl font-light md:mt-4">
+            <p className="bg-gray-900 text-white flex flex-col rounded-md p-3 pr-6 py-2 md:mr-3">
+              <span className="text-xs">Your ID</span>
+              <span>{id}</span>
+            </p>
+            <Link2 className="w-6 h-6 mx-4 md:hidden" />
+            <p className="bg-gray-900 text-white flex flex-col items-end rounded-md p-3 pl-6 py-2">
+              <span className="text-xs">Peer ID</span>
+              <span>{peerID}</span>
+            </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDisconnectClick}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 px-3 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 transition"
-        >
-          <PhoneOff className="h-3.5 w-3.5" />
-          Disconnect
-        </button>
+        <FileInput onSelect={handleSelectEntries} />
       </div>
 
-      {/* Scenic Dropzone */}
-      <FileInput onSelect={handleSelectEntries} />
+      {/* Files List Card */}
+      <div className="mt-3 md:mt-5 bg-gray-100 border border-gray-300 rounded-lg flex-1 flex flex-col">
+        <div className="mb-2 font-light flex justify-center items-end border-b border-gray-300">
+          <div className="flex items-center w-full justify-between px-4 py-2 text-lg rounded-t-lg bg-gray-800 text-white">
+            <div className="flex items-center">
+              <Folder className="mr-2 w-4 h-4 text-white" />
+              <span>Files</span>
+            </div>
 
-      {/* Files List */}
-      <section className="flex-1 flex flex-col rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] paper-card overflow-hidden min-h-[250px]">
-        <div className="px-4 py-2.5 bg-[#1D1C1A] text-[#F5F2EB] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FolderOpen className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-medium">
-              Files
-              {timelineFiles.length > 0 && (
-                <span className="ml-1.5 text-xs text-[#B7B2A8]">
-                  ({timelineFiles.length})
-                </span>
+            <div className="flex items-center gap-3">
+              {downloadableCount > 0 && (
+                <button
+                  type="button"
+                  disabled={isZipping}
+                  onClick={downloadAllAsZip}
+                  className="text-sm flex items-center hover:text-gray-200 disabled:opacity-60 transition"
+                >
+                  {isZipping ? (
+                    <Loader2 className="mr-1.5 w-4 h-4 animate-spin" />
+                  ) : (
+                    <Archive className="mr-1.5 w-4 h-4" />
+                  )}
+                  <span>Download ZIP ({downloadableCount})</span>
+                </button>
               )}
-            </h2>
-          </div>
 
-          <div className="flex items-center gap-2">
-            {downloadableCount > 0 && (
-              <button
-                type="button"
-                disabled={isZipping}
-                onClick={downloadAllAsZip}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#275D48] hover:bg-[#347A5E] disabled:opacity-60 px-2.5 py-1 text-xs font-medium text-white transition"
-              >
-                {isZipping ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Archive className="h-3.5 w-3.5" />
-                )}
-                Download ZIP ({downloadableCount})
-              </button>
-            )}
-
-            {hasFinishedItems && (
-              <button
-                type="button"
-                onClick={clearCompletedFiles}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[#C9C4BA] hover:text-white transition"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear
-              </button>
-            )}
+              {hasFinishedItems && (
+                <button
+                  type="button"
+                  onClick={clearCompletedFiles}
+                  className="text-xs flex items-center text-gray-300 hover:text-white transition"
+                >
+                  <Trash2 className="mr-1 w-3.5 h-3.5" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto subtle-scroll p-3.5 space-y-2.5">
-          {timelineFiles.length === 0 ? (
-            <div className="h-44 flex flex-col items-center justify-center text-center text-[#78746B] dark:text-[#9D988E]">
-              <Inbox className="h-6 w-6 mb-2 opacity-75" />
-              <p className="text-xs">No files shared yet</p>
-            </div>
-          ) : (
-            timelineFiles.map((file) => (
+        {timelineFiles.length === 0 ? (
+          <div className="flex flex-col items-center justify-center my-16 text-gray-600">
+            <FileX className="w-7 h-7" />
+            <span className="mt-2 text-sm">Empty</span>
+          </div>
+        ) : (
+          <div className="px-2">
+            {timelineFiles.map((file) => (
               <TimelineFilesListItem
                 key={file.id}
                 file={file}
@@ -270,12 +270,12 @@ const Home: FC = () => {
                 onStopSending={stopSendingFile}
                 onPreview={setPreviewFile}
               />
-            ))
-          )}
-        </div>
-      </section>
+            ))}
+          </div>
+        )}
+      </div>
 
-      {/* Simple Notes / Link Sharing Bar */}
+      {/* P2P Message / Link Bar */}
       <PeerMessagesPanel messages={messages} onSendMessage={sendMessage} />
     </div>
   );

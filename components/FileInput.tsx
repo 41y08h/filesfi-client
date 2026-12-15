@@ -1,5 +1,5 @@
 import React, { DragEventHandler, FC, useRef, useState } from "react";
-import { FileUp, FolderUp, UploadCloud } from "lucide-react";
+import { FileUp, FolderUp } from "lucide-react";
 import { SelectedFileEntry } from "../interfaces/call";
 import {
   extractFilesFromDataTransfer,
@@ -45,56 +45,36 @@ const FileInput: FC<Props> = ({ onSelect }) => {
       style={{
         backgroundImage: "url(/trees.webp)",
         backgroundPosition: "center bottom",
-        backgroundSize: "cover",
+        backgroundColor: "#cecdcd",
       }}
-      className={`relative overflow-hidden rounded-xl border transition-all ${
-        isDragging
-          ? "border-[#347A5E] ring-2 ring-[#347A5E]/40"
-          : "border-[#CFCAC0] dark:border-[#2E2D29]"
-      }`}
+      className={`border border-gray-300 text-white flex-1 overflow-hidden rounded-lg flex flex-col justify-center items-center mt-4 md:mt-0 md:ml-4 relative ${isDragging ? "ring-2 ring-blue-800" : ""
+        }`}
     >
       <div
-        className={`px-5 py-7 transition-colors ${
-          isDragging
-            ? "bg-[#192E24]/75"
-            : "bg-gradient-to-r from-[#1A1C19]/75 via-[#1A1C19]/65 to-[#1A1C19]/75"
-        }`}
+        className={`w-full h-full py-6 px-4 flex flex-col items-center justify-center text-center transition-colors ${isDragging ? "bg-black/55" : "bg-black/35"
+          }`}
       >
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-white">
-          <div className="flex items-center gap-3.5 text-center sm:text-left flex-col sm:flex-row">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 border border-white/20">
-              <UploadCloud className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-base font-semibold tracking-tight">
-                {isDragging
-                  ? "Drop to send"
-                  : "Drop files or folders here"}
-              </p>
-              <p className="text-xs text-white/80">
-                Sent directly from your device to theirs
-              </p>
-            </div>
-          </div>
+        <p className="text-sm font-medium drop-shadow-sm">
+          {isDragging ? "Release files here" : "Select or drop files here"}
+        </p>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#275D48] hover:bg-[#1E4B3A] border border-white/15 px-3.5 py-2 text-xs font-medium text-white shadow-sm transition"
-            >
-              <FileUp className="h-3.5 w-3.5" />
-              Select files
-            </button>
-            <button
-              type="button"
-              onClick={() => folderInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-2 text-xs font-medium text-white transition"
-            >
-              <FolderUp className="h-3.5 w-3.5" />
-              Select folder
-            </button>
-          </div>
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 bg-gray-900/90 hover:bg-gray-900 text-white px-3 py-1.5 rounded-md text-xs transition"
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            Files
+          </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 bg-white/90 hover:bg-white text-gray-900 px-3 py-1.5 rounded-md text-xs font-medium transition"
+          >
+            <FolderUp className="w-3.5 h-3.5" />
+            Folder
+          </button>
         </div>
       </div>
 

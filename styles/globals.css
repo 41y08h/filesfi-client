@@ -2,44 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  html {
-    color-scheme: light;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
-
-  html.dark {
-    color-scheme: dark;
-  }
-
-  body {
-    @apply bg-[#E4E1D9] text-[#1D1C1A] dark:bg-[#171715] dark:text-[#F2EFE9];
-  }
-}
-
-.paper-card {
-  box-shadow: 0 2px 0 rgba(29, 28, 26, 0.08);
-}
-
-html.dark .paper-card {
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-}
-
-.subtle-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.subtle-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.subtle-scroll::-webkit-scrollbar-thumb {
-  background: rgba(120, 116, 108, 0.35);
-  border-radius: 9999px;
-}
-
-.subtle-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(120, 116, 108, 0.55);
+html {
+  background-color: rgb(198, 198, 198);
+  color: #111827;
 }

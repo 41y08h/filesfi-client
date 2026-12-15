@@ -143,14 +143,15 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const [messages, setMessages] = useState<PeerMessage[]>([]);
   const [isZipping, setIsZipping] = useState(false);
 
-  const signalingStateRef = useRef<SignalingState>("idle");
-  signalingStateRef.current = signalingState;
-
+  const signalingStateRef = useRef<SignalingState>(signalingState);
   const myIdRef = useRef<number | null>(myId);
-  myIdRef.current = myId;
+  const timelineFilesRef = useRef<TimelineFile[]>(timelineFiles);
 
-  const timelineFilesRef = useRef<TimelineFile[]>([]);
-  timelineFilesRef.current = timelineFiles;
+  useEffect(() => {
+    signalingStateRef.current = signalingState;
+    myIdRef.current = myId;
+    timelineFilesRef.current = timelineFiles;
+  });
 
   const pendingPeerRef = useRef<SimplePeerInstance | null>(null);
   const activePeerRef = useRef<SimplePeerInstance | null>(null);
@@ -692,18 +693,24 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   }, []);
 
   const pumpSendQueue = useCallback(() => {
-    while (
-      activeSendCountRef.current < MAX_CONCURRENT_SENDS &&
-      sendQueueRef.current.length > 0
-    ) {
-      const nextTask = sendQueueRef.current.shift();
-      if (!nextTask) break;
-      activeSendCountRef.current += 1;
-      void nextTask().finally(() => {
-        activeSendCountRef.current = Math.max(0, activeSendCountRef.current - 1);
-        pumpSendQueue();
-      });
-    }
+    const step = () => {
+      while (
+        activeSendCountRef.current < MAX_CONCURRENT_SENDS &&
+        sendQueueRef.current.length > 0
+      ) {
+        const nextTask = sendQueueRef.current.shift();
+        if (!nextTask) break;
+        activeSendCountRef.current += 1;
+        void nextTask().finally(() => {
+          activeSendCountRef.current = Math.max(
+            0,
+            activeSendCountRef.current - 1
+          );
+          step();
+        });
+      }
+    };
+    step();
   }, []);
 
   const sendFiles = useCallback(

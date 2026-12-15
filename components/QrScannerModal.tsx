@@ -7,7 +7,7 @@ import {
   TransitionChild,
 } from "@headlessui/react";
 import QrScanner from "qr-scanner";
-import { Camera, ImagePlus, RefreshCw, X } from "lucide-react";
+import { ImagePlus, RefreshCw, X } from "lucide-react";
 import { parsePeerIdFromInput } from "../utils/fileUtils";
 import toast from "react-hot-toast";
 
@@ -31,12 +31,12 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
     if (!isOpen) return;
 
     handledRef.current = false;
-    setCameraError(null);
     let cancelled = false;
 
     const startScanner = async () => {
       await new Promise((r) => setTimeout(r, 60));
       if (cancelled || !videoRef.current) return;
+      setCameraError(null);
 
       try {
         const availableCameras = await QrScanner.listCameras(true);
@@ -116,58 +116,51 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
       <Dialog as="div" className="relative z-50" onClose={onClose}>
         <TransitionChild
           as={Fragment}
-          enter="ease-out duration-200"
+          enter="ease-in duration-200 transition-opacity"
           enterFrom="opacity-0"
           enterTo="opacity-100"
-          leave="ease-in duration-150"
+          leave="ease-out duration-150 transition-opacity"
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div
-            className="fixed inset-0 bg-[#1D1C1A]/65"
-            aria-hidden="true"
-          />
+          <div className="fixed inset-0 bg-black/80" aria-hidden="true" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-y-auto">
           <div className="flex min-h-full items-center justify-center p-4">
             <TransitionChild
               as={Fragment}
-              enter="ease-out duration-200"
+              enter="transition-all duration-200 ease-in"
               enterFrom="opacity-0 scale-95"
               enterTo="opacity-100 scale-100"
-              leave="ease-in duration-150"
+              leave="transition-all duration-150 ease-out"
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <DialogPanel className="w-full max-w-md rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] p-5 shadow-xl">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <Camera className="h-4 w-4 text-[#275D48] dark:text-emerald-400" />
-                    <DialogTitle className="text-base font-semibold">
-                      Scan QR Code
-                    </DialogTitle>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Close scanner"
-                    onClick={onClose}
-                    className="rounded-lg p-1.5 text-[#5C5952] hover:bg-[#ECE9E1] dark:hover:bg-[#2A2925] transition"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+              <DialogPanel className="bg-gray-200 p-5 rounded-lg max-w-lg w-full overflow-hidden relative shadow-xl">
+                <button
+                  type="button"
+                  aria-label="Close scanner"
+                  className="absolute top-5 right-5 text-gray-700 hover:text-black"
+                  onClick={onClose}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+
+                <DialogTitle className="font-bold text-center w-full mb-4">
+                  Scanner
+                </DialogTitle>
 
                 {cameraError ? (
-                  <div className="rounded-lg border border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-300">
-                    <p className="font-semibold">Camera unavailable</p>
-                    <p className="mt-1 opacity-90">{cameraError}</p>
-                    <p className="mt-2 opacity-80">
-                      You can still upload a photo or screenshot of a QR code below.
-                    </p>
+                  <div className="bg-blue-700 text-white w-full flex flex-col rounded-lg p-4 px-6">
+                    <span className="text-xl font-bold">{":("}</span>
+                    <span className="mt-1 text-sm">{cameraError}</span>
+                    <span className="mt-1 text-xs opacity-90">
+                      You can still upload a QR image below.
+                    </span>
                   </div>
                 ) : (
-                  <div className="relative overflow-hidden rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-black aspect-square w-full">
+                  <div className="relative overflow-hidden rounded-lg bg-black aspect-square w-full">
                     <video
                       ref={videoRef}
                       className="h-full w-full object-cover"
@@ -181,9 +174,9 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-[#ECE9E1] dark:bg-[#292824] hover:bg-[#E2DFD5] px-3 py-2 text-xs font-medium transition"
+                    className="inline-flex items-center gap-1.5 bg-white border border-gray-400 hover:bg-gray-100 px-3 py-1.5 rounded-lg text-xs font-medium transition"
                   >
-                    <ImagePlus className="h-3.5 w-3.5" />
+                    <ImagePlus className="w-4 h-4" />
                     Upload QR image
                   </button>
                   <input
@@ -201,9 +194,9 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
                     <button
                       type="button"
                       onClick={handleSwitchCamera}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-[#ECE9E1] dark:bg-[#292824] hover:bg-[#E2DFD5] px-3 py-2 text-xs font-medium transition"
+                      className="inline-flex items-center gap-1.5 bg-gray-900 text-white hover:bg-gray-800 px-3 py-1.5 rounded-lg text-xs font-medium transition"
                     >
-                      <RefreshCw className="h-3.5 w-3.5" />
+                      <RefreshCw className="w-4 h-4" />
                       Switch camera
                     </button>
                   )}

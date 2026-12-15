@@ -6,7 +6,7 @@ import {
   Transition,
   TransitionChild,
 } from "@headlessui/react";
-import { Send, Trash2, X } from "lucide-react";
+import { Send, Trash2 } from "lucide-react";
 import { SelectedFileEntry } from "../interfaces/call";
 import formatFileSize from "../utils/formatFileSize";
 import FileTypeIcon from "./FileTypeIcon";
@@ -41,112 +41,97 @@ const SendFilesModal: FC<Props> = ({
       >
         <TransitionChild
           as={Fragment}
-          enter="ease-out duration-200"
+          enter="ease-in duration-200 transition-opacity"
           enterFrom="opacity-0"
           enterTo="opacity-100"
-          leave="ease-in duration-150"
+          leave="ease-out duration-150 transition-opacity"
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div
-            className="fixed inset-0 bg-[#1D1C1A]/55"
-            aria-hidden="true"
-          />
+          <div className="fixed inset-0 bg-black/80" aria-hidden="true" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-y-auto">
           <div className="flex min-h-full items-center justify-center p-4">
             <TransitionChild
               as={Fragment}
-              enter="ease-out duration-200"
-              enterFrom="opacity-0 scale-95 translate-y-2"
-              enterTo="opacity-100 scale-100 translate-y-0"
-              leave="ease-in duration-150"
-              leaveFrom="opacity-100 scale-100 translate-y-0"
-              leaveTo="opacity-0 scale-95 translate-y-2"
+              enter="transition-all duration-200 ease-in"
+              enterFrom="opacity-0 scale-95"
+              enterTo="opacity-100 scale-100"
+              leave="transition-all duration-150 ease-out"
+              leaveFrom="opacity-100 scale-100"
+              leaveTo="opacity-0 scale-95"
             >
-              <DialogPanel className="w-full max-w-lg rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] p-5 shadow-xl">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <DialogTitle className="text-base font-semibold">
-                      Send {entries.length}{" "}
-                      {entries.length === 1 ? "file" : "files"}
-                      {peerID ? (
-                        <span className="font-normal text-[#5C5952] dark:text-[#A5A096]">
-                          {" "}
-                          to <span className="font-mono">{peerID}</span>
-                        </span>
-                      ) : null}
-                    </DialogTitle>
-                    <p className="mt-0.5 text-xs text-[#5C5952] dark:text-[#A5A096]">
-                      Total size: {formatFileSize(totalBytes)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Close"
-                    onClick={onClose}
-                    className="rounded-lg p-1.5 text-[#5C5952] hover:bg-[#ECE9E1] dark:hover:bg-[#2A2925] transition"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+              <DialogPanel className="bg-gray-200 p-5 rounded-lg max-w-lg w-full overflow-hidden shadow-xl">
+                <DialogTitle className="flex items-center justify-between">
+                  <span className="flex items-center font-bold">
+                    <Send className="mr-2 w-4 h-4" />
+                    Send {entries.length}{" "}
+                    {entries.length === 1 ? "file" : "files"}
+                    {peerID ? ` to ${peerID}` : ""}
+                  </span>
+                  <small className="text-gray-600 font-normal">
+                    {formatFileSize(totalBytes)}
+                  </small>
+                </DialogTitle>
 
-                <ul className="mt-4 max-h-72 overflow-y-auto subtle-scroll divide-y divide-[#E2DDD2] dark:divide-[#2D2C28] rounded-lg border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#EFECE5] dark:bg-[#171715]">
+                <ul className="mt-4 max-h-72 overflow-y-auto">
                   {entries.map((entry) => (
                     <li
                       key={entry.id}
-                      className="flex items-center justify-between gap-3 px-3 py-2.5"
+                      className="flex justify-between items-center py-2 border-b border-gray-300"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center min-w-0 flex-1">
                         <FileTypeIcon
                           mimeType={entry.file.type}
                           filename={entry.file.name}
                         />
-                        <div className="min-w-0">
+                        <div className="ml-3 min-w-0">
                           <p
                             title={entry.relativePath}
-                            className="truncate text-sm font-medium"
+                            className="text-sm truncate"
                           >
                             {entry.file.name}
                           </p>
-                          <p className="text-xs text-[#5C5952] dark:text-[#A5A096] truncate">
-                            {formatFileSize(entry.file.size)}
-                            {entry.relativePath !== entry.file.name
-                              ? ` · ${entry.relativePath}`
-                              : ""}
-                          </p>
+                          {entry.relativePath !== entry.file.name && (
+                            <p className="text-xs text-gray-500 truncate">
+                              {entry.relativePath}
+                            </p>
+                          )}
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onRemoveEntry(entry.id)}
-                        aria-label={`Remove ${entry.file.name}`}
-                        className="rounded-lg p-1.5 text-[#6E6A61] hover:text-rose-600 transition flex-shrink-0"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center ml-2 flex-shrink-0 gap-2">
+                        <small>{formatFileSize(entry.file.size)}</small>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveEntry(entry.id)}
+                          aria-label={`Remove ${entry.file.name}`}
+                          className="text-gray-500 hover:text-red-600 p-1"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
 
-                <div className="mt-5 flex items-center justify-end gap-2.5">
+                <div className="flex items-center justify-between mt-4">
                   <button
                     type="button"
+                    className="bg-white hover:bg-gray-100 w-full p-2 rounded-lg text-sm border border-gray-400 transition"
                     onClick={onClose}
-                    className="rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-[#ECE9E1] dark:bg-[#292824] hover:bg-[#E2DFD5] px-4 py-2 text-sm font-medium transition"
                   >
                     Cancel
                   </button>
+                  <div className="w-5" />
                   <button
                     ref={sendButtonRef}
                     type="button"
                     disabled={entries.length === 0}
+                    className="w-full p-2 bg-blue-800 hover:bg-blue-900 disabled:opacity-50 text-white rounded-lg text-sm transition"
                     onClick={onConfirmSend}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#275D48] hover:bg-[#1E4B3A] disabled:opacity-45 px-4 py-2 text-sm font-medium text-white transition"
                   >
-                    <Send className="h-3.5 w-3.5" />
                     Send
                   </button>
                 </div>

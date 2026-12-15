@@ -7,8 +7,8 @@ FilesFi lets you share files, folders, and quick notes directly from one device 
 This is an OSS (Open Source Software) project with separate repositories for the [backend (`filesfi-api`)](https://github.com/41y08h/filesfi-api) and [frontend (`filesfi-client`)](https://github.com/41y08h/filesfi-client).
 
 ## Technologies Used
-- Next.js 14 & React 18 (TypeScript)
-- Tailwind CSS (Light & Dark themes)
+- Next.js 16 & React 19 (TypeScript)
+- Tailwind CSS
 - WebRTC (`simple-peer`) & Socket.IO signaling
 - Web Workers & `JSZip`
 

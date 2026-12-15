@@ -1,100 +1,30 @@
 import React, { FC } from "react";
 import Link from "next/link";
-import { useRouter } from "next/router";
-import { FolderSync, Moon, Sun } from "lucide-react";
-import { useTheme } from "../providers/ThemeProvider";
-import { useWebSocket } from "../providers/WebSocketProvider";
-import { useWebRTC } from "../providers/WebRTCProvider";
-import { copyText } from "../utils/fileUtils";
-import toast from "react-hot-toast";
 
 const Navbar: FC = () => {
-  const { theme, toggleTheme } = useTheme();
-  const { id, isSocketConnected, socketStatus } = useWebSocket();
-  const { signalingState, peerID } = useWebRTC();
-  const router = useRouter();
-
-  async function handleCopyId() {
-    if (!id) return;
-    if (await copyText(id.toString())) {
-      toast.success(`Copied ID ${id}`);
-    }
-  }
-
   return (
-    <header className="bg-[#1D1C1A] text-[#F5F2EB] border-b border-[#2F2E2A]">
-      <nav className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-6">
-        <Link
-          href="/"
-          className="flex items-center gap-2.5 group focus:outline-none"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#275D48] text-white transition group-hover:bg-[#347A5E]">
-            <FolderSync className="h-4 w-4" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">
-            FilesFi
-          </span>
-        </Link>
-
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          {signalingState === "connected" && peerID ? (
-            <span className="hidden sm:inline-flex items-center gap-2 rounded-md bg-[#2A2925] border border-[#3B3A35] px-2.5 py-1 text-xs text-[#E5E1D8]">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Connected to <span className="font-mono font-medium">{peerID}</span>
-            </span>
-          ) : isSocketConnected && id ? (
-            <button
-              type="button"
-              onClick={handleCopyId}
-              title="Click to copy your ID"
-              className="hidden sm:inline-flex items-center gap-2 rounded-md bg-[#2A2925] hover:bg-[#34332E] border border-[#3B3A35] px-2.5 py-1 text-xs text-[#E5E1D8] transition"
+    <nav className="w-full max-w-5xl h-16 px-5 py-4 md:px-8 font-light bg-gray-900 text-white">
+      <ul className="flex items-center justify-between h-full">
+        <li>
+          <Link href="/" className="flex items-center">
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="text-white w-5 h-5"
+              aria-hidden="true"
             >
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Your ID: <span className="font-mono font-medium">{id}</span>
-            </button>
-          ) : (
-            <span className="hidden sm:inline-flex items-center gap-2 rounded-md bg-[#2A2925] border border-[#3B3A35] px-2.5 py-1 text-xs text-[#B7B2A8]">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  socketStatus === "error" || socketStatus === "unconfigured"
-                    ? "bg-rose-400"
-                    : "bg-amber-400 animate-pulse"
-                }`}
-              />
-              {socketStatus === "error" || socketStatus === "unconfigured"
-                ? "Offline"
-                : "Connecting"}
-            </span>
-          )}
-
-          <Link
-            href="/about"
-            className={`rounded-md px-2.5 py-1.5 text-sm transition ${
-              router.pathname === "/about"
-                ? "bg-[#2F2E2A] text-white font-medium"
-                : "text-[#C9C4BA] hover:text-white hover:bg-[#2A2925]"
-            }`}
-          >
+              <path d="M21.5 2h-19A1.5 1.5 0 0 0 1 3.5v17A1.5 1.5 0 0 0 2.5 22h19a1.5 1.5 0 0 0 1.5-1.5v-17A1.5 1.5 0 0 0 21.5 2zM8 7a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm8 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm-3.85 11.45c-3.1 0-5.4-1.5-5.5-1.58a.75.75 0 1 1 .9-1.2c.02.01 2.08 1.28 4.6 1.28 2.55 0 4.58-1.27 4.6-1.28a.75.75 0 0 1 .9 1.2c-.1.08-2.4 1.58-5.5 1.58z" />
+            </svg>
+            <span className="ml-2 text-lg">FilesFi</span>
+          </Link>
+        </li>
+        <li>
+          <Link href="/about" className="hover:text-gray-300 transition">
             About
           </Link>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={
-              theme === "dark" ? "Switch to light theme" : "Switch to dark theme"
-            }
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[#2A2925] hover:bg-[#34332E] border border-[#3B3A35] text-[#E5E1D8] transition"
-          >
-            {theme === "dark" ? (
-              <Sun className="h-4 w-4" />
-            ) : (
-              <Moon className="h-4 w-4" />
-            )}
-          </button>
-        </div>
-      </nav>
-    </header>
+        </li>
+      </ul>
+    </nav>
   );
 };
 
