@@ -14,7 +14,14 @@ export interface ICallInitData {
 
 export type TransferDirection = "up" | "down";
 
-export type TransferStatus = "transferring" | "completed" | "cancelled" | "error";
+export type TransferStatus =
+  | "transferring"
+  | "paused"
+  | "completed"
+  | "cancelled"
+  | "error";
+
+export type IntegrityStatus = "pending" | "verified" | "mismatch";
 
 export interface TimelineFile {
   id: string;
@@ -28,6 +35,9 @@ export interface TimelineFile {
   etaSeconds: number | null;
   direction: TransferDirection;
   status: TransferStatus;
+  pausedBy?: "local" | "peer";
+  integrity?: IntegrityStatus;
+  savedToDisk?: boolean;
   previewUrl?: string;
 }
 
@@ -42,4 +52,9 @@ export interface SelectedFileEntry {
   id: string;
   file: File;
   relativePath: string;
+}
+
+export interface LastPeerInfo {
+  id: number;
+  nickname?: string;
 }

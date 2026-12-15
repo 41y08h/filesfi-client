@@ -82,7 +82,6 @@ export function parsePeerIdFromInput(raw: string): number | null {
       return Number(peerParam.trim());
     }
   } catch {
-    // Not a full URL; try matching ?peer=XXXXXX in partial string
     const match = trimmed.match(/[?&]peer=(\d{6})\b/);
     if (match) return Number(match[1]);
   }
@@ -99,6 +98,49 @@ export function normalizeSelectedFiles(files: FileList | File[]): SelectedFileEn
       id: generateId(),
       file,
       relativePath: sanitizeRelativePath(rel, file.name),
+    };
+  });
+}
+
+/**
+ * Converts pasted clipboard files (including unnamed screenshots) into SelectedFileEntry items.
+ */
+export function normalizeClipboardFiles(data: DataTransfer | null): SelectedFileEntry[] {
+  if (!data) return [];
+  const collected: File[] = [];
+
+  if (data.files && data.files.length > 0) {
+    collected.push(...Array.from(data.files));
+  } else if (data.items) {
+    for (const item of Array.from(data.items)) {
+      if (item.kind === "file") {
+        const f = item.getAsFile();
+        if (f) collected.push(f);
+      }
+    }
+  }
+
+  return collected.map((file, index) => {
+    let name = file.name;
+    if (!name || name === "image.png") {
+      const ext = file.type?.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+      const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+      const suffix = collected.length > 1 ? `-${index + 1}` : "";
+      name = `pasted-${stamp}${suffix}.${ext}`;
+    }
+
+    const renamed =
+      name === file.name
+        ? file
+        : new File([file], name, {
+            type: file.type,
+            lastModified: file.lastModified,
+          });
+
+    return {
+      id: generateId(),
+      file: renamed,
+      relativePath: name,
     };
   });
 }
@@ -151,7 +193,6 @@ async function readEntryRecursively(entry: WebKitEntry): Promise<SelectedFileEnt
         );
       });
 
-    // readEntries returns at most 100 entries per batch in Chromium
     while (true) {
       const batch = await readBatch();
       if (!batch.length) break;
@@ -189,9 +230,47 @@ export async function extractFilesFromDataTransfer(
   return normalizeSelectedFiles(dataTransfer.files);
 }
 
-export function isPreviewableImage(mimeType: string, filename: string): boolean {
-  if (mimeType && mimeType.startsWith("image/")) {
-    return !mimeType.includes("svg");
+export type PreviewKind = "image" | "video" | "audio" | "pdf" | "text" | null;
+
+const TEXT_EXT = /\.(txt|md|markdown|json|csv|tsv|log|xml|yml|yaml|ts|tsx|js|jsx|py|go|rs|css|html|sh|env|ini|conf)$/i;
+
+export function getPreviewKind(
+  mimeType: string,
+  filename: string,
+  size: number
+): PreviewKind {
+  const lower = (mimeType || "").toLowerCase();
+
+  if (
+    (lower.startsWith("image/") && !lower.includes("svg")) ||
+    /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(filename)
+  ) {
+    return size <= 25 * 1024 * 1024 ? "image" : null;
   }
-  return /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(filename);
+
+  if (lower.startsWith("video/") || /\.(mp4|webm|mov|m4v|ogg)$/i.test(filename)) {
+    return size <= 100 * 1024 * 1024 ? "video" : null;
+  }
+
+  if (lower.startsWith("audio/") || /\.(mp3|wav|aac|flac|m4a|oga)$/i.test(filename)) {
+    return size <= 50 * 1024 * 1024 ? "audio" : null;
+  }
+
+  if (lower === "application/pdf" || /\.pdf$/i.test(filename)) {
+    return size <= 25 * 1024 * 1024 ? "pdf" : null;
+  }
+
+  if (
+    lower.startsWith("text/") ||
+    lower === "application/json" ||
+    TEXT_EXT.test(filename)
+  ) {
+    return size <= 2 * 1024 * 1024 ? "text" : null;
+  }
+
+  return null;
+}
+
+export function isPreviewableImage(mimeType: string, filename: string): boolean {
+  return getPreviewKind(mimeType, filename, 1) === "image";
 }
