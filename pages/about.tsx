@@ -1,62 +1,69 @@
 import Head from "next/head";
 import Image from "next/image";
+import Link from "next/link";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 
 export default function About() {
   return (
-    <div className="p-8 pb-16">
+    <div className="flex-1 px-4 py-8 sm:px-6 sm:py-12">
       <Head>
-        <title>About the project - FilesFi</title>
+        <title>About - FilesFi</title>
       </Head>
-      <article className="flex flex-col max-w-xl mx-auto">
-        <h1 className="text-center font-bold text-2xl mt-4">
+
+      <article className="mx-auto max-w-xl space-y-6">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5C5952] dark:text-[#A5A096] hover:text-[#1D1C1A] dark:hover:text-white transition"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to FilesFi
+        </Link>
+
+        <h1 className="text-2xl font-semibold tracking-tight">
           About the Project
         </h1>
-        <div className="bg-white w-full mt-8 flex justify-center p-4 rounded-lg">
-          <div className="w-full h-64 relative">
+
+        <div className="rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-white p-5 paper-card">
+          <div className="relative h-56 w-full">
             <Image
               src="/webrtc.gif"
-              layout="fill"
-              objectFit="contain"
-              alt="web-rtc"
+              fill
+              className="object-contain"
+              alt="WebRTC peer-to-peer connection diagram"
             />
           </div>
         </div>
-        <div className="mt-8">
-          <small className="italic">14th March 2024</small>
-          <div className="text-sm font-light">
-            <p className="mt-2">
-              This project was made to share files directly from one device to
-              another through the use of WebRTC technology. It generates 6-digit
-              unique ID for every connected device. The user can then share the
-              ID with the other user to connect with them. Once the connection
-              is established users can exchange unlimited number of files
-              directly. This is similar to torrent in terms of its working
-              principle. It can also be used to exchange big files.
-            </p>
-            <p className="mt-4">
-              This is an OSS (Open Source Software) and its entire codebase can
-              be found on Github. It&apos;s a webapp and there&apos;s a separate
-              server and repository for{" "}
-              <a
-                target="_blank"
-                rel="noreferrer"
-                className="text-blue-800 underline"
-                href="https://github.com/41y08h/filesfi-api"
-              >
-                backend
-              </a>{" "}
-              and{" "}
-              <a
-                target="_blank"
-                rel="noreferrer"
-                className="text-blue-800 underline"
-                href="https://github.com/41y08h/filesfi-client"
-              >
-                frontend
-              </a>
-              .
-            </p>
-          </div>
+
+        <div className="space-y-3 text-sm leading-relaxed text-[#4E4B45] dark:text-[#C5C0B6]">
+          <p>
+            FilesFi lets you share files, folders, and quick messages directly
+            from one device to another using WebRTC. Each session gets a
+            6-digit ID that you can share by code, link, or QR code to connect
+            directly without uploading files to a server.
+          </p>
+          <p>
+            This is an open source project with separate repositories for the{" "}
+            <a
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[#275D48] dark:text-emerald-400 underline"
+              href="https://github.com/41y08h/filesfi-api"
+            >
+              backend
+              <ExternalLink className="h-3 w-3" />
+            </a>{" "}
+            and{" "}
+            <a
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[#275D48] dark:text-emerald-400 underline"
+              href="https://github.com/41y08h/filesfi-client"
+            >
+              frontend
+              <ExternalLink className="h-3 w-3" />
+            </a>
+            .
+          </p>
         </div>
       </article>
     </div>

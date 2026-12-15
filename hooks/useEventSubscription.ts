@@ -1,14 +1,21 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import socket from "../RTCs/socket";
 
-export default function useEventSubscription(
+export default function useEventSubscription<T extends unknown[] = unknown[]>(
   event: string,
-  listener: (...args: any[]) => unknown
-) {
+  listener: (...args: T) => unknown
+): void {
+  const listenerRef = useRef(listener);
+  listenerRef.current = listener;
+
   useEffect(() => {
-    socket.on(event, listener);
-    return () => {
-      socket.off(event);
+    const handler = (...args: T) => {
+      listenerRef.current(...args);
     };
-  }, [event, listener]);
+
+    socket.on(event, handler);
+    return () => {
+      socket.off(event, handler);
+    };
+  }, [event]);
 }

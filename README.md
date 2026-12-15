@@ -2,21 +2,38 @@
 
 ![Screenshot](media/screenshot.jpeg "Demo")
 
-This project was made to share files directly from one device to another through the use of WebRTC technology. It generates 6-digit unique ID for every connected device. The user can then share the ID with the other user to connect with them. Once the connection is established users can exchange unlimited number of files directly. This is similar to torrent in terms of its working principle. It can also be used to exchange big files.
+FilesFi lets you share files, folders, and quick notes directly from one device to another over WebRTC. Every connected device receives a temporary 6-digit ID (and QR code / invite link) through a lightweight signaling server, then transfers data directly browser-to-browser with no server file storage.
 
-This is an OSS (Open Source Software) and its entire codebase can be found on Github. It's a webapp and there's a separate server and repository for [backend](https://github.com/41y08h/filesfi-api) and [frontend](https://github.com/41y08h/filesfi-client).
+This is an OSS (Open Source Software) project with separate repositories for the [backend (`filesfi-api`)](https://github.com/41y08h/filesfi-api) and [frontend (`filesfi-client`)](https://github.com/41y08h/filesfi-client).
 
-## 🌌 Technologies used
-- NodeJs
-- WebSockets
-- WebRTC
-- WebWorker API
-- Next.js (React)
-- Tailwind CSS
+## Technologies Used
+- Next.js 14 & React 18 (TypeScript)
+- Tailwind CSS (Light & Dark themes)
+- WebRTC (`simple-peer`) & Socket.IO signaling
+- Web Workers & `JSZip`
 
-## 🪶 Features
-- Direct file sharing (peer to peer)
-- Big files support
-- Works on any device
+## Features
+- **Direct P2P Transfers**: Encrypted WebRTC DataChannels with backpressure-aware chunk streaming for large files
+- **Flexible Pairing**: 6-digit device ID, QR code & camera/image scanner, and `?peer=` invite links with incoming accept/decline prompt
+- **Folders & Multi-File ZIP**: Drag-and-drop or select folders, track live progress, speed & ETA, preview images, and download batches as a `.zip`
+- **P2P Notes & Clipboard**: Exchange links, text snippets, and quick notes alongside files
+
+## Local Development
+
+1. Copy `.env.example` to `.env.local` and set your `filesfi-api` signaling server URL:
+   ```bash
+   NEXT_PUBLIC_API_HOST=http://localhost:5000
+   ```
+2. Install dependencies and run the development server:
+   ```bash
+   yarn install
+   yarn dev
+   ```
+3. Run checks:
+   ```bash
+   yarn typecheck
+   yarn lint
+   yarn build
+   ```
 
 [Open FilesFi](https://filesfi.netlify.app/)

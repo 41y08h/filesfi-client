@@ -1,159 +1,210 @@
-import copy from "copy-to-clipboard";
-import { FC, FormEventHandler, Fragment, Ref, useRef, useState } from "react";
-import { FaRegCopy } from "react-icons/fa";
+import React, {
+  FC,
+  FormEventHandler,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useRouter } from "next/router";
+import QRCode from "react-qr-code";
+import toast from "react-hot-toast";
+import { ArrowRight, Copy, Link2, Loader2, QrCode, X } from "lucide-react";
 import { useWebRTC } from "../providers/WebRTCProvider";
 import { useWebSocket } from "../providers/WebSocketProvider";
-import toast from "react-hot-toast";
-import QRCode from "react-qr-code";
-import { RiQrScan2Line } from "react-icons/ri";
-import { Dialog, Transition } from "@headlessui/react";
-import { RxCross2 } from "react-icons/rx";
-import { ErrorBoundary } from "react-error-boundary";
-import { QrReader } from "react-qr-reader";
+import { copyText, parsePeerIdFromInput } from "../utils/fileUtils";
+import QrScannerModal from "./QrScannerModal";
 
 const ConnectScreen: FC = () => {
+  const router = useRouter();
   const { id } = useWebSocket();
-  const { signalingState, call } = useWebRTC();
-  const peerIdInputRef = useRef<HTMLInputElement>(null);
-  const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
+  const { signalingState, peerID, call, cancelOutgoingCall } = useWebRTC();
 
-  function handleIdCopy() {
+  const [peerInput, setPeerInput] = useState("");
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const autoConnectHandledRef = useRef(false);
+
+  const inviteUrl = useMemo(() => {
+    if (!id) return "";
+    if (typeof window === "undefined") return id.toString();
+    return `${window.location.origin}/?peer=${id}`;
+  }, [id]);
+
+  useEffect(() => {
+    if (!router.isReady || id === null || autoConnectHandledRef.current) return;
+
+    const rawPeer = router.query.peer;
+    if (!rawPeer) return;
+
+    autoConnectHandledRef.current = true;
+    const rawStr = Array.isArray(rawPeer) ? rawPeer[0] : rawPeer;
+    const parsed = parsePeerIdFromInput(rawStr);
+
+    void router.replace("/", undefined, { shallow: true });
+
+    if (parsed === null) {
+      toast.error("Invalid Peer ID in invite link");
+      return;
+    }
+
+    if (parsed === id) {
+      toast("That invite link belongs to this device");
+      return;
+    }
+
+    setPeerInput(parsed.toString());
+    call(parsed);
+  }, [router, id, call]);
+
+  const handleCopyId = useCallback(async () => {
     if (!id) return;
-    copy(id.toString());
-    toast.success("Copied");
-  }
+    if (await copyText(id.toString())) toast.success("Copied ID");
+  }, [id]);
 
-  function toggleSendingModal() {
-    setIsScannerModalOpen((t) => !t);
-  }
+  const handleCopyInviteLink = useCallback(async () => {
+    if (!inviteUrl) return;
+    if (await copyText(inviteUrl)) toast.success("Copied invite link");
+  }, [inviteUrl]);
 
-  function startCall() {
-    if (peerIdInputRef.current) call(parseInt(peerIdInputRef.current.value));
-  }
-
-  const handleSubmit: FormEventHandler = async (event) => {
+  const handleSubmit: FormEventHandler = (event) => {
     event.preventDefault();
-    startCall();
+    const parsed = parsePeerIdFromInput(peerInput);
+    if (parsed === null) {
+      toast.error("Enter a valid 6-digit ID or invite link");
+      return;
+    }
+    call(parsed);
   };
 
-  return (
-    <div className="p-8 flex-1 flex justify-center items-center">
-      <Transition appear show={isScannerModalOpen} as={Fragment}>
-        <Dialog
-          as="div"
-          className="fixed z-10 top-0 left-0 p-4 flex justify-center items-center h-screen w-screen"
-          onClose={() => {}}
-        >
-          <Transition.Child
-            as={Fragment}
-            enter=" ease-in duration-200 transition-opacity"
-            enterFrom="opacity-0"
-            enterTo="opacity-40"
-            leave=" ease-out duration-200 transition-opacity"
-            leaveFrom="opacity-40"
-            leaveTo="opacity-0"
-          >
-            <Dialog.Overlay
-              as="div"
-              className="fixed top-0 left-0 w-full h-full bg-black opacity-80"
-            />
-          </Transition.Child>
-          <Transition.Child
-            as="main"
-            className="bg-gray-200 z-20 p-5 rounded-lg max-w-lg w-full overflow-hidden relative"
-            enter="transition-all duration-200 ease-in"
-            enterFrom="opacity-0 scale-0"
-            enterTo="opacity-100 scale-100"
-            leave="transition-all duration-200 ease-out"
-            leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-0"
-          >
-            <button
-              className="ml-auto absolute top-6 right-6"
-              onClick={toggleSendingModal}
-            >
-              <RxCross2 />
-            </button>
-            <Dialog.Title className="flex items-center flex-col">
-              <span className="font-bold text-center w-full mb-6">Scanner</span>
-              <ErrorBoundary
-                fallback={
-                  <div className="bg-blue-700 text-white w-full flex flex-col rounded-lg p-4 px-8">
-                    <span className="text-xl  font-bold">{":("}</span>
-                    <span>Something went wrong</span>
-                  </div>
-                }
-              >
-                <QrReader
-                  className="w-full"
-                  videoStyle={{
-                    width: "100%",
-                    position: "static",
-                  }}
-                  videoContainerStyle={{
-                    height: "auto",
-                    paddingTop: "0",
-                    borderRadius: "0.5rem",
-                  }}
-                  onResult={(data) => {
-                    if (!isScannerModalOpen) return;
-                    if (data == null) return;
-                    const input = peerIdInputRef.current;
-                    if (!input) return;
-                    input.value = data.getText();
-                    toggleSendingModal();
-                    startCall();
-                  }}
-                  constraints={{ facingMode: "environment" }}
-                />
-              </ErrorBoundary>
-            </Dialog.Title>
-          </Transition.Child>
-        </Dialog>
-      </Transition>
-      <div className="flex flex-col items-center md:flex-row md:justify-center">
-        <div className="p-4 rounded-xl shadow-md bg-white mb-6 md:mb-0 md:mr-6">
-          <QRCode value={id?.toString() || ""} className="w-36 h-auto" />
-        </div>
+  const handleQrDetected = useCallback(
+    (detectedId: number) => {
+      setPeerInput(detectedId.toString());
+      call(detectedId);
+    },
+    [call]
+  );
 
-        <div className="flex flex-col items-center md:items-start">
-          <h1 className="text-2xl font-bold mb-1">Your ID</h1>
-          <div className="flex">
-            <p className="text-2xl font-extralight mr-2">{id}</p>
-            <button
-              className="rounded-lg border border-gray-400 p-2"
-              onClick={handleIdCopy}
-            >
-              <FaRegCopy />
-            </button>
-          </div>
-          <form className="flex flex-col mt-4" onSubmit={handleSubmit}>
-            <div className="flex">
-              <input
-                required
-                min={100000}
-                ref={peerIdInputRef}
-                type="number"
-                placeholder="Connect to ID"
-                autoFocus
-                className="rounded-lg p-2 outline-2 outline-blue-800 border border-gray-300"
+  const formattedId = id
+    ? `${id.toString().slice(0, 3)} ${id.toString().slice(3)}`
+    : "--- ---";
+
+  return (
+    <div className="flex-1 flex items-center justify-center p-4 sm:p-8">
+      <QrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onDetected={handleQrDetected}
+      />
+
+      <div className="w-full max-w-2xl rounded-xl border border-[#CFCAC0] dark:border-[#2E2D29] bg-[#F7F5F0] dark:bg-[#20201D] paper-card p-6 sm:p-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+          {/* Left: Your QR & ID */}
+          <div className="flex flex-col items-center md:items-start text-center md:text-left">
+            <div className="rounded-xl border border-[#CFCAC0] bg-white p-3.5 shadow-sm">
+              <QRCode
+                value={inviteUrl || "https://filesfi"}
+                size={136}
+                bgColor="#ffffff"
+                fgColor="#1D1C1A"
               />
+            </div>
+
+            <div className="mt-4">
+              <p className="text-xs font-medium text-[#5C5952] dark:text-[#A5A096]">
+                Your ID
+              </p>
+              <p className="mt-0.5 font-mono text-3xl font-semibold tracking-tight tabular-nums">
+                {formattedId}
+              </p>
+            </div>
+
+            <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
-                className="rounded-lg border bg-gray-900 text-white p-2 px-3 ml-2"
-                onClick={toggleSendingModal}
+                onClick={handleCopyId}
+                disabled={!id}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-[#ECE9E1] dark:bg-[#292824] hover:bg-[#E2DFD5] dark:hover:bg-[#32312C] disabled:opacity-50 px-3 py-1.5 text-xs font-medium transition"
               >
-                <RiQrScan2Line />
+                <Copy className="h-3.5 w-3.5" />
+                Copy ID
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyInviteLink}
+                disabled={!inviteUrl}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-[#ECE9E1] dark:bg-[#292824] hover:bg-[#E2DFD5] dark:hover:bg-[#32312C] disabled:opacity-50 px-3 py-1.5 text-xs font-medium transition"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                Copy link
               </button>
             </div>
-            <button
-              className="bg-blue-800 text-white p-2 py-1 rounded-lg font-light mt-2"
-              type="submit"
-              disabled={signalingState === "connecting"}
-            >
-              {signalingState === "connecting" ? "Connecting..." : "Connect"}
-            </button>
-          </form>
+          </div>
+
+          {/* Right: Connect to another device */}
+          <div className="md:border-l md:border-[#DDD8CD] dark:md:border-[#32312C] md:pl-8">
+            {signalingState === "connecting" ? (
+              <div className="flex flex-col items-center text-center py-6">
+                <Loader2 className="h-7 w-7 animate-spin text-[#275D48] dark:text-emerald-400 mb-3" />
+                <p className="text-base font-semibold">
+                  Connecting to <span className="font-mono">{peerID}</span>...
+                </p>
+                <p className="mt-1 text-xs text-[#5C5952] dark:text-[#A5A096]">
+                  Waiting for the other device to accept
+                </p>
+                <button
+                  type="button"
+                  onClick={cancelOutgoingCall}
+                  className="mt-5 inline-flex items-center gap-1.5 rounded-lg border border-[#CFCAC0] dark:border-[#34332E] bg-[#ECE9E1] dark:bg-[#292824] hover:bg-[#E2DFD5] px-4 py-2 text-xs font-medium transition"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div>
+                <h1 className="text-xl font-semibold tracking-tight">
+                  Connect to a device
+                </h1>
+                <p className="mt-1 text-xs text-[#5C5952] dark:text-[#A5A096]">
+                  Enter a 6-digit ID, paste an invite link, or scan a QR code.
+                </p>
+
+                <form onSubmit={handleSubmit} className="mt-4 space-y-2.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoFocus
+                      value={peerInput}
+                      onChange={(e) => setPeerInput(e.target.value)}
+                      placeholder="Enter ID or invite link"
+                      aria-label="Enter ID or invite link"
+                      className="flex-1 min-w-0 rounded-lg border border-[#C6C0B4] dark:border-[#383630] bg-white dark:bg-[#171715] px-3.5 py-2.5 text-sm font-mono placeholder:font-sans placeholder:text-[#8E897E] focus:border-[#275D48] dark:focus:border-emerald-400 focus:outline-none transition"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsScannerOpen(true)}
+                      title="Scan QR code"
+                      aria-label="Scan QR code"
+                      className="inline-flex items-center justify-center rounded-lg border border-[#C6C0B4] dark:border-[#383630] bg-[#1D1C1A] hover:bg-[#2D2B28] px-3.5 text-[#F5F2EB] transition"
+                    >
+                      <QrCode className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!peerInput.trim()}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#275D48] hover:bg-[#1E4B3A] disabled:opacity-45 disabled:pointer-events-none px-4 py-2.5 text-sm font-medium text-white transition"
+                  >
+                    Connect
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

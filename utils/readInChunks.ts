@@ -1,45 +1,58 @@
-import { v4 as uuid } from "uuid";
 import blobToArrayBuffer from "./blobToArrayBuffer";
 
-type ReadInChunksFn = (
-  file: File,
-  options: {
-    chunkSize?: number;
-    onRead: (chunk: ArrayBuffer, status: { progress: number }) => unknown;
-  }
-) => string;
-
-let runningProcesses: string[] = [];
-
-const readInChunks: ReadInChunksFn = (
-  file,
-  { chunkSize = 64 * 1000, onRead }
-) => {
-  const processId = uuid();
-
-  runningProcesses = [...runningProcesses, processId];
-  readChunk();
-
-  async function readChunk(startPosition = 0) {
-    const endPosition = startPosition + chunkSize;
-    const blob = file.slice(startPosition, endPosition, file.type);
-    const chunk = await blobToArrayBuffer(blob);
-
-    const isRunning = runningProcesses.includes(processId);
-    if (!isRunning) return;
-
-    const isDone = endPosition >= file.size;
-    const progress = isDone ? 100 : (endPosition / file.size) * 100;
-
-    onRead(chunk, { progress });
-    if (!isDone) readChunk(endPosition);
-  }
-
-  return processId;
-};
-
-export function stopReadingInChunks(processId: string) {
-  runningProcesses = runningProcesses.filter((id) => id !== processId);
+export interface StreamFileOptions {
+  chunkSize?: number;
+  signal: AbortSignal;
+  waitForDrain?: () => Promise<void>;
+  onChunk: (
+    chunk: Uint8Array,
+    status: { bytesSent: number; progress: number }
+  ) => void;
 }
 
-export default readInChunks;
+const DEFAULT_CHUNK_SIZE = 32 * 1024; // 32 KB — safe under WebRTC 64 KB SCTP limits
+
+/**
+ * Streams a File sequentially in chunks while respecting cancellation and
+ * WebRTC data channel backpressure.
+ */
+export async function streamFileInChunks(
+  file: File,
+  {
+    chunkSize = DEFAULT_CHUNK_SIZE,
+    signal,
+    waitForDrain,
+    onChunk,
+  }: StreamFileOptions
+): Promise<boolean> {
+  if (signal.aborted) return false;
+
+  if (file.size === 0) {
+    onChunk(new Uint8Array(0), { bytesSent: 0, progress: 100 });
+    return true;
+  }
+
+  let offset = 0;
+
+  while (offset < file.size) {
+    if (signal.aborted) return false;
+
+    if (waitForDrain) {
+      await waitForDrain();
+      if (signal.aborted) return false;
+    }
+
+    const endPosition = Math.min(offset + chunkSize, file.size);
+    const blob = file.slice(offset, endPosition, file.type);
+    const buffer = await blobToArrayBuffer(blob);
+
+    if (signal.aborted) return false;
+
+    offset = endPosition;
+    const progress = offset >= file.size ? 100 : (offset / file.size) * 100;
+
+    onChunk(new Uint8Array(buffer), { bytesSent: offset, progress });
+  }
+
+  return true;
+}

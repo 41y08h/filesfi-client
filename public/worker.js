@@ -1,21 +1,69 @@
-const files = {};
+const files = new Map();
 
 self.addEventListener("message", (event) => {
-  if (event.data.type === "fileChunk") {
-    const { fileId, chunk } = event.data.payload;
-    const isExisting = Boolean(files[fileId]);
-    if (isExisting) files[fileId].push(chunk);
-    else files[fileId] = [chunk];
-  } else if (event.data.type === "saveFile") {
-    const { fileId } = event.data.payload;
+  const { type, payload } = event.data || {};
 
-    const blob = new Blob(files[fileId]);
+  if (type === "initFile") {
+    const { fileId, mimeType, name } = payload;
+    files.set(fileId, {
+      chunks: [],
+      mimeType: mimeType || "application/octet-stream",
+      name: name || "download",
+    });
+  } else if (type === "fileChunk") {
+    const { fileId, chunk } = payload;
+    let entry = files.get(fileId);
+    if (!entry) {
+      entry = {
+        chunks: [],
+        mimeType: "application/octet-stream",
+        name: "download",
+      };
+      files.set(fileId, entry);
+    }
+    if (chunk && chunk.byteLength > 0) {
+      entry.chunks.push(chunk);
+    }
+  } else if (type === "discardFile") {
+    const { fileId } = payload;
+    files.delete(fileId);
+  } else if (type === "clearAll") {
+    files.clear();
+  } else if (type === "saveFile" || type === "getPreview") {
+    const { fileId } = payload;
+    const entry = files.get(fileId);
+    if (!entry) {
+      self.postMessage({
+        type: `${type}/error`,
+        payload: { fileId, error: "File buffer is no longer available" },
+      });
+      return;
+    }
+
+    const blob = new Blob(entry.chunks, { type: entry.mimeType });
     self.postMessage({
-      type: "saveFile/callback",
+      type: `${type}/callback`,
       payload: {
         fileId,
         blob,
+        name: entry.name,
       },
+    });
+  } else if (type === "getFilesForZip") {
+    const { requestId, fileIds } = payload;
+    const items = [];
+    for (const fileId of fileIds) {
+      const entry = files.get(fileId);
+      if (entry) {
+        items.push({
+          fileId,
+          blob: new Blob(entry.chunks, { type: entry.mimeType }),
+        });
+      }
+    }
+    self.postMessage({
+      type: "getFilesForZip/callback",
+      payload: { requestId, items },
     });
   }
 });

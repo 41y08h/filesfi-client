@@ -1,12 +1,11 @@
 import dynamic from "next/dynamic";
 import Head from "next/head";
 
-// @ts-expect-error
-const Component = dynamic(() => import("../components/Home"), {
+const Home = dynamic(() => import("../components/Home"), {
   ssr: false,
 });
 
-export default function Index(props) {
+export default function Index() {
   return (
     <>
       <Head>
@@ -14,7 +13,7 @@ export default function Index(props) {
         <meta name="title" content="FilesFi - Share files with ease" />
         <meta
           name="description"
-          content="Introducing FilesFi: Your Direct Link for Effortless File Sharing. Send documents, images, videos, and more directly from your device to theirs."
+          content="Introducing FilesFi: Your Direct Link for Effortless File Sharing. Send documents, images, videos, and folders directly from your device to theirs."
         />
 
         <meta property="og:type" content="website" />
@@ -22,7 +21,7 @@ export default function Index(props) {
         <meta property="og:title" content="FilesFi - Share files with ease" />
         <meta
           property="og:description"
-          content="Introducing FilesFi: Your Direct Link for Effortless File Sharing. Send documents, images, videos, and more directly from your device to theirs."
+          content="Introducing FilesFi: Your Direct Link for Effortless File Sharing. Send documents, images, videos, and folders directly from your device to theirs."
         />
         <meta
           property="og:image"
@@ -37,14 +36,14 @@ export default function Index(props) {
         />
         <meta
           property="twitter:description"
-          content="Introducing FilesFi: Your Direct Link for Effortless File Sharing. Send documents, images, videos, and more directly from your device to theirs."
+          content="Introducing FilesFi: Your Direct Link for Effortless File Sharing. Send documents, images, videos, and folders directly from your device to theirs."
         />
         <meta
           property="twitter:image"
           content="https://filesfi.netlify.app/filesfi_cover.jpg"
         />
       </Head>
-      <Component {...props} />
+      <Home />
     </>
   );
 }

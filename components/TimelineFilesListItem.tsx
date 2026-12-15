@@ -1,15 +1,15 @@
-import { FC } from "react";
-import { FaFile } from "react-icons/fa";
-import { TimelineFile } from "./Home";
-import formatFileSize from "../utils/formatFileSize";
-import { MdOutlineCancel } from "react-icons/md";
-import { GoDownload } from "react-icons/go";
+import React, { FC } from "react";
+import { Download, X } from "lucide-react";
+import { TimelineFile } from "../interfaces/call";
+import formatFileSize, { formatEta, formatSpeed } from "../utils/formatFileSize";
+import FileTypeIcon from "./FileTypeIcon";
 
 interface Props {
   file: TimelineFile;
-  onStopSending: (file: TimelineFile) => any;
-  onStopReceiving: (file: TimelineFile) => any;
-  onSave: (id: string) => any;
+  onStopSending: (fileId: string) => void;
+  onStopReceiving: (fileId: string) => void;
+  onSave: (fileId: string) => void;
+  onPreview: (file: TimelineFile) => void;
 }
 
 const TimelineFilesListItem: FC<Props> = ({
@@ -17,58 +17,105 @@ const TimelineFilesListItem: FC<Props> = ({
   onSave,
   onStopReceiving,
   onStopSending,
+  onPreview,
 }) => {
-  const transportStatus = file.direction === "up" ? "Sent" : "Received";
+  const isUp = file.direction === "up";
+  const roundedProgress = Math.min(100, Math.max(0, Math.round(file.progress)));
+
+  let statusText = isUp ? "Sent" : "Received";
+  if (file.status === "cancelled") statusText = "Cancelled";
+  else if (file.status === "error") statusText = "Interrupted";
+  else if (file.status === "transferring") {
+    statusText = `${isUp ? "Sending" : "Receiving"} ${roundedProgress}%`;
+  }
 
   return (
-    <div
-      className="w-full border shadow rounded-lg bg-slate-100 mb-2.5"
-      key={file.id}
-    >
-      <div className="flex justify-between items-center p-4 border-b border-gray-200">
-        <span className="bg-black text-white rounded-md p-2">
-          <FaFile className="text-sm" />
-        </span>
-        <p
-          title={file.name}
-          className="text-sm ml-3 overflow-hidden text-ellipsis whitespace-nowrap w-full"
-        >
-          {file.name}
-        </p>
-        <small className="ml-2 flex-shrink-0">
-          {formatFileSize(file.size)}
-        </small>
+    <div className="rounded-lg border border-[#DDD8CD] dark:border-[#2E2D29] bg-[#EFECE5]/75 dark:bg-[#171715] px-3.5 py-3">
+      <div className="flex items-center gap-3">
+        {file.previewUrl ? (
+          <button
+            type="button"
+            onClick={() => onPreview(file)}
+            title="Preview image"
+            className="h-10 w-10 rounded-lg overflow-hidden border border-[#CFCAC0] dark:border-[#34332E] flex-shrink-0 bg-[#1D1C1A] hover:opacity-85 transition"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={file.previewUrl}
+              alt={file.name}
+              className="h-full w-full object-cover"
+            />
+          </button>
+        ) : (
+          <FileTypeIcon mimeType={file.mimeType} filename={file.name} />
+        )}
+
+        <div className="flex-1 min-w-0">
+          <p
+            title={file.relativePath}
+            className="truncate text-sm font-medium"
+          >
+            {file.name}
+          </p>
+          <p className="mt-0.5 text-xs text-[#5C5952] dark:text-[#A5A096] tabular-nums truncate">
+            <span>{formatFileSize(file.size)}</span>
+            <span className="mx-1.5">·</span>
+            <span
+              className={
+                file.status === "error"
+                  ? "text-rose-600 dark:text-rose-400"
+                  : file.status === "completed" && !isUp
+                  ? "text-[#275D48] dark:text-emerald-400 font-medium"
+                  : ""
+              }
+            >
+              {statusText}
+            </span>
+            {file.status === "transferring" && file.speedBps > 0 && (
+              <span>
+                {" "}
+                · {formatSpeed(file.speedBps)}
+                {file.etaSeconds ? ` · ${formatEta(file.etaSeconds)}` : ""}
+              </span>
+            )}
+          </p>
+        </div>
+
+        {file.status === "transferring" && (
+          <button
+            type="button"
+            onClick={() =>
+              isUp ? onStopSending(file.id) : onStopReceiving(file.id)
+            }
+            aria-label={`Cancel ${file.name}`}
+            title="Cancel"
+            className="rounded-lg p-1.5 text-[#6E6A61] hover:bg-[#E2DFD5] dark:hover:bg-[#292824] hover:text-rose-600 transition flex-shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+
+        {file.direction === "down" && file.status === "completed" && (
+          <button
+            type="button"
+            onClick={() => onSave(file.id)}
+            aria-label={`Save ${file.name}`}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#275D48] hover:bg-[#1E4B3A] px-3 py-1.5 text-xs font-medium text-white transition flex-shrink-0"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Save
+          </button>
+        )}
       </div>
 
-      <div className="p-2 px-3 flex justify-between bg-gray-200 h-9">
-        <small>
-          {file.isCancelled
-            ? "Cancelled"
-            : file.progress < 100
-            ? `${Math.floor(file.progress)}% ${transportStatus}`
-            : transportStatus}
-        </small>
-        <div>
-          {!file.isCancelled &&
-            (file.progress < 100 ? (
-              <button
-                onClick={() =>
-                  file.direction === "up"
-                    ? onStopSending(file)
-                    : onStopReceiving(file)
-                }
-              >
-                <MdOutlineCancel />
-              </button>
-            ) : (
-              file.direction === "down" && (
-                <button onClick={() => onSave(file.id)}>
-                  <GoDownload />
-                </button>
-              )
-            ))}
+      {file.status === "transferring" && (
+        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#DDD8CD] dark:bg-[#2A2925]">
+          <div
+            className="h-full rounded-full bg-[#275D48] dark:bg-emerald-400 transition-[width] duration-150 ease-out"
+            style={{ width: `${roundedProgress}%` }}
+          />
         </div>
-      </div>
+      )}
     </div>
   );
 };
