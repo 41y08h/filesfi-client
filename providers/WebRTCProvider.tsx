@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -12,13 +13,18 @@ import React, {
 import Peer, { Instance as SimplePeerInstance, SignalData } from "simple-peer";
 import toast from "react-hot-toast";
 import {
+  ConnectionMode,
+  ConnectionStats,
   ICallData,
   ICallInitData,
   LastPeerInfo,
   PeerMessage,
+  RecentPeer,
   SelectedFileEntry,
+  SessionHistoryEntry,
   SignalingState,
   TimelineFile,
+  TrustedPeer,
 } from "../interfaces/call";
 import useEventSubscription from "../hooks/useEventSubscription";
 import {
@@ -31,6 +37,7 @@ import { streamFileInChunks } from "../utils/readInChunks";
 import { decodeFrame, encodeFrame } from "../utils/RTCDataTransport";
 import generateId from "../utils/generateId";
 import {
+  copyText,
   downloadBlob,
   getPreviewKind,
   sanitizeRelativePath,
@@ -81,6 +88,18 @@ type RTCTransportPacketHeader =
   | {
       type: "fileTransport/resumeFrom";
       payload: { fileId: string; offset: number };
+    }
+  | {
+      type: "fileTransport/resumeQuery";
+      payload: {
+        pendingReceives: Array<{
+          id: string;
+          name: string;
+          relativePath: string;
+          size: number;
+          receivedBytes: number;
+        }>;
+      };
     }
   | {
       type: "fileTransport/sendingCancelled";
@@ -140,6 +159,12 @@ interface ReceiveEntry {
   diskPipeline?: DiskPipeline;
 }
 
+interface InterruptedTransferSnapshot {
+  peerId: number;
+  sends: Array<{ entry: SendEntry; timeline: TimelineFile }>;
+  receives: Array<{ entry: ReceiveEntry; timeline: TimelineFile }>;
+}
+
 interface WebRTCContextValue {
   signalingState: SignalingState;
   peerID?: number;
@@ -149,25 +174,46 @@ interface WebRTCContextValue {
   incomingCallerId?: number;
   lastPeer: LastPeerInfo | null;
   clearLastPeer: () => void;
+  recentPeers: RecentPeer[];
+  removeRecentPeer: (peerId: number) => void;
+  trustedPeers: TrustedPeer[];
+  isPeerTrusted: (peerId?: number) => boolean;
+  trustPeer: (peerId: number, nickname?: string) => void;
+  untrustPeer: (peerId: number) => void;
+  sessionHistory: SessionHistoryEntry[];
+  clearSessionHistory: () => void;
+  connectionStats: ConnectionStats;
   timelineFiles: TimelineFile[];
+  queuedFiles: SelectedFileEntry[];
+  addQueuedFiles: (entries: SelectedFileEntry[]) => void;
+  removeQueuedFile: (entryId: string) => void;
+  clearQueuedFiles: () => void;
   messages: PeerMessage[];
   isZipping: boolean;
   autoSave: boolean;
   setAutoSave: (enabled: boolean) => void;
+  instantSend: boolean;
+  setInstantSend: (enabled: boolean) => void;
+  autoCopyMessages: boolean;
+  setAutoCopyMessages: (enabled: boolean) => void;
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
   isDirectoryPickerSupported: boolean;
+  canShareFiles: boolean;
   downloadDirName: string | null;
   pickDownloadDirectory: () => Promise<void>;
   clearDownloadDirectory: () => void;
   call: (peerID: number) => void;
   acceptIncomingCall: () => void;
+  acceptAndTrustIncomingCall: () => void;
   rejectIncomingCall: () => void;
   cancelOutgoingCall: () => void;
   disconnect: () => void;
   sendFiles: (entries: SelectedFileEntry[]) => void;
   saveFile: (fileId: string) => void;
-  downloadAllAsZip: () => Promise<void>;
+  saveFiles: (fileIds: string[]) => void;
+  shareFile: (fileId: string) => Promise<void>;
+  downloadFilesAsZip: (fileIds?: string[]) => Promise<void>;
   pauseTransfer: (fileId: string) => void;
   resumeTransfer: (fileId: string) => void;
   stopSendingFile: (fileId: string) => void;
@@ -179,6 +225,8 @@ interface WebRTCContextValue {
 const MAX_CONCURRENT_SENDS = 3;
 const MAX_BUFFERED_AMOUNT = 256 * 1024;
 const CALL_TIMEOUT_MS = 35_000;
+const MAX_RECENT_PEERS = 5;
+const MAX_HISTORY_ENTRIES = 25;
 
 const WebRTCContext = createContext<WebRTCContextValue | undefined>(undefined);
 
@@ -186,6 +234,14 @@ export function useWebRTC(): WebRTCContextValue {
   const ctx = useContext(WebRTCContext);
   if (!ctx) throw new Error("Expected the WebRTCContext to be initialized");
   return ctx;
+}
+
+function safeParseJson<T>(raw: string, fallback: T): T {
+  try {
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function deduplicateArchivePath(path: string, usedPaths: Set<string>): string {
@@ -251,7 +307,7 @@ async function createWritableInDirectory(
 const subscribeNoop = () => () => {};
 
 export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
-  const { id: myId, isSocketConnected } = useWebSocket();
+  const { id: myId, isSocketConnected, announceDevice } = useWebSocket();
 
   const [myNickname, setMyNicknameRaw] = useLocalStorageString(
     "filesfi-nickname",
@@ -261,14 +317,56 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     "filesfi-auto-save",
     false
   );
+  const [instantSend, setInstantSend] = useLocalStorageBoolean(
+    "filesfi-instant-send",
+    false
+  );
+  const [autoCopyMessages, setAutoCopyMessages] = useLocalStorageBoolean(
+    "filesfi-auto-copy",
+    false
+  );
   const [soundEnabled, setSoundEnabled] = useLocalStorageBoolean(
     "filesfi-sound",
     true
+  );
+  const [recentPeersJson, setRecentPeersJson] = useLocalStorageString(
+    "filesfi-recent-peers",
+    "[]"
+  );
+  const [trustedPeersJson, setTrustedPeersJson] = useLocalStorageString(
+    "filesfi-trusted-peers",
+    "[]"
+  );
+  const [historyJson, setHistoryJson] = useLocalStorageString(
+    "filesfi-history",
+    "[]"
+  );
+
+  const recentPeers = useMemo(
+    () => safeParseJson<RecentPeer[]>(recentPeersJson, []),
+    [recentPeersJson]
+  );
+  const trustedPeers = useMemo(
+    () => safeParseJson<TrustedPeer[]>(trustedPeersJson, []),
+    [trustedPeersJson]
+  );
+  const sessionHistory = useMemo(
+    () => safeParseJson<SessionHistoryEntry[]>(historyJson, []),
+    [historyJson]
   );
 
   const isDirectoryPickerSupported = useSyncExternalStore(
     subscribeNoop,
     () => typeof window !== "undefined" && "showDirectoryPicker" in window,
+    () => false
+  );
+
+  const canShareFiles = useSyncExternalStore(
+    subscribeNoop,
+    () =>
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function",
     () => false
   );
 
@@ -279,7 +377,12 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     undefined
   );
   const [lastPeer, setLastPeer] = useState<LastPeerInfo | null>(null);
+  const [connectionStats, setConnectionStats] = useState<ConnectionStats>({
+    mode: "Connected",
+    rttMs: null,
+  });
   const [timelineFiles, setTimelineFiles] = useState<TimelineFile[]>([]);
+  const [queuedFiles, setQueuedFiles] = useState<SelectedFileEntry[]>([]);
   const [messages, setMessages] = useState<PeerMessage[]>([]);
   const [isZipping, setIsZipping] = useState(false);
   const [downloadDirName, setDownloadDirName] = useState<string | null>(null);
@@ -288,27 +391,46 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const myIdRef = useRef<number | null>(myId);
   const myNicknameRef = useRef<string>(myNickname);
   const autoSaveRef = useRef<boolean>(autoSave);
+  const autoCopyRef = useRef<boolean>(autoCopyMessages);
   const soundEnabledRef = useRef<boolean>(soundEnabled);
   const timelineFilesRef = useRef<TimelineFile[]>(timelineFiles);
   const peerNicknameRef = useRef<string>(peerNickname);
+  const recentPeersRef = useRef<RecentPeer[]>(recentPeers);
+  const trustedPeersRef = useRef<TrustedPeer[]>(trustedPeers);
+  const historyRef = useRef<SessionHistoryEntry[]>(sessionHistory);
 
   useEffect(() => {
     signalingStateRef.current = signalingState;
     myIdRef.current = myId;
     myNicknameRef.current = myNickname;
     autoSaveRef.current = autoSave;
+    autoCopyRef.current = autoCopyMessages;
     soundEnabledRef.current = soundEnabled;
     timelineFilesRef.current = timelineFiles;
     peerNicknameRef.current = peerNickname;
+    recentPeersRef.current = recentPeers;
+    trustedPeersRef.current = trustedPeers;
+    historyRef.current = sessionHistory;
   });
+
+  useEffect(() => {
+    announceDevice(myNickname);
+  }, [announceDevice, myNickname]);
 
   const pendingPeerRef = useRef<SimplePeerInstance | null>(null);
   const activePeerRef = useRef<SimplePeerInstance | null>(null);
   const callTimeoutRef = useRef<number | null>(null);
   const localCloseRef = useRef(false);
+  const wasInitiatorRef = useRef(false);
+  const autoReconnectRef = useRef<{ peerId: number; attempts: number } | null>(
+    null
+  );
 
   const workerRef = useRef<Worker | null>(null);
   const downloadDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const completedDiskHandlesRef = useRef<Map<string, FileSystemFileHandle>>(
+    new Map()
+  );
   const previewUrlsRef = useRef<Map<string, string>>(new Map());
   const transferMetricsRef = useRef<Map<string, TransferMetrics>>(new Map());
 
@@ -317,8 +439,23 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const sendQueueRef = useRef<Array<() => Promise<void>>>([]);
   const activeSendCountRef = useRef(0);
 
+  const interruptedSessionRef = useRef<InterruptedTransferSnapshot | null>(
+    null
+  );
+  const activeSessionMetaRef = useRef<{
+    id: string;
+    peerId: number;
+    startedAt: number;
+  } | null>(null);
+
   const zipResolversRef = useRef<
     Map<string, (items: Array<{ fileId: string; blob: Blob }>) => void>
+  >(new Map());
+  const shareResolversRef = useRef<
+    Map<
+      string,
+      { resolve: (blob: Blob) => void; reject: (err: Error) => void }
+    >
   >(new Map());
 
   const notifySound = useCallback(
@@ -329,6 +466,112 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     },
     []
   );
+
+  const upsertRecentPeer = useCallback(
+    (id: number, nickname?: string) => {
+      const existing = recentPeersRef.current.filter((p) => p.id !== id);
+      const prevMatch = recentPeersRef.current.find((p) => p.id === id);
+      const next: RecentPeer[] = [
+        {
+          id,
+          nickname: nickname ?? prevMatch?.nickname,
+          lastConnectedAt: Date.now(),
+        },
+        ...existing,
+      ].slice(0, MAX_RECENT_PEERS);
+      setRecentPeersJson(JSON.stringify(next));
+    },
+    [setRecentPeersJson]
+  );
+
+  const removeRecentPeer = useCallback(
+    (peerIdToRemove: number) => {
+      const next = recentPeersRef.current.filter((p) => p.id !== peerIdToRemove);
+      setRecentPeersJson(JSON.stringify(next));
+    },
+    [setRecentPeersJson]
+  );
+
+  const trustPeer = useCallback(
+    (peerIdToTrust: number, nickname?: string) => {
+      const filtered = trustedPeersRef.current.filter(
+        (p) => p.id !== peerIdToTrust
+      );
+      const prevMatch = trustedPeersRef.current.find(
+        (p) => p.id === peerIdToTrust
+      );
+      const next: TrustedPeer[] = [
+        {
+          id: peerIdToTrust,
+          nickname: nickname ?? prevMatch?.nickname,
+          trustedAt: Date.now(),
+        },
+        ...filtered,
+      ].slice(0, 20);
+      setTrustedPeersJson(JSON.stringify(next));
+    },
+    [setTrustedPeersJson]
+  );
+
+  const untrustPeer = useCallback(
+    (peerIdToRemove: number) => {
+      const next = trustedPeersRef.current.filter(
+        (p) => p.id !== peerIdToRemove
+      );
+      setTrustedPeersJson(JSON.stringify(next));
+    },
+    [setTrustedPeersJson]
+  );
+
+  const isPeerTrusted = useCallback(
+    (peerIdToCheck?: number) => {
+      if (peerIdToCheck === undefined) return false;
+      return trustedPeers.some((p) => p.id === peerIdToCheck);
+    },
+    [trustedPeers]
+  );
+
+  const addQueuedFiles = useCallback((entries: SelectedFileEntry[]) => {
+    if (!entries.length) return;
+    setQueuedFiles((prev) => [...prev, ...entries]);
+  }, []);
+
+  const removeQueuedFile = useCallback((entryId: string) => {
+    setQueuedFiles((prev) => prev.filter((e) => e.id !== entryId));
+  }, []);
+
+  const clearQueuedFiles = useCallback(() => {
+    setQueuedFiles([]);
+  }, []);
+
+  const clearSessionHistory = useCallback(() => {
+    setHistoryJson("[]");
+  }, [setHistoryJson]);
+
+  const recordSessionSummary = useCallback(() => {
+    const meta = activeSessionMetaRef.current;
+    if (!meta) return;
+    activeSessionMetaRef.current = null;
+
+    const files = timelineFilesRef.current;
+    const completed = files.filter((f) => f.status === "completed");
+    if (completed.length === 0) return;
+
+    const entry: SessionHistoryEntry = {
+      id: meta.id,
+      peerId: meta.peerId,
+      peerNickname: peerNicknameRef.current || undefined,
+      startedAt: meta.startedAt,
+      endedAt: Date.now(),
+      filesSent: completed.filter((f) => f.direction === "up").length,
+      filesReceived: completed.filter((f) => f.direction === "down").length,
+      totalBytes: completed.reduce((acc, f) => acc + f.size, 0),
+      fileNames: completed.slice(0, 6).map((f) => f.name),
+    };
+
+    const next = [entry, ...historyRef.current].slice(0, MAX_HISTORY_ENTRIES);
+    setHistoryJson(JSON.stringify(next));
+  }, [setHistoryJson]);
 
   const clearCallTimeout = useCallback(() => {
     if (callTimeoutRef.current !== null) {
@@ -342,31 +585,129 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     previewUrlsRef.current.clear();
   }, []);
 
-  const abortAllTransfers = useCallback(() => {
-    sendQueueRef.current = [];
-    sendEntriesRef.current.forEach((entry) => {
-      entry.cancelled = true;
-      entry.controller.abort();
-    });
-    sendEntriesRef.current.clear();
-    activeSendCountRef.current = 0;
-
-    receiveEntriesRef.current.forEach((entry) => {
-      entry.cancelled = true;
+  const discardInterruptedSnapshot = useCallback(() => {
+    const snap = interruptedSessionRef.current;
+    if (!snap) return;
+    snap.receives.forEach(({ entry }) => {
       if (entry.diskPipeline) {
         void entry.diskPipeline.abort();
       }
+      workerRef.current?.postMessage({
+        type: "discardFile",
+        payload: { fileId: entry.id },
+      });
     });
-    receiveEntriesRef.current.clear();
+    interruptedSessionRef.current = null;
   }, []);
 
+  const abortAllTransfers = useCallback(
+    (preserveForReconnectPeerId?: number) => {
+      sendQueueRef.current = [];
+      activeSendCountRef.current = 0;
+
+      if (preserveForReconnectPeerId !== undefined) {
+        const unfinishedSends: Array<{
+          entry: SendEntry;
+          timeline: TimelineFile;
+        }> = [];
+        const unfinishedReceives: Array<{
+          entry: ReceiveEntry;
+          timeline: TimelineFile;
+        }> = [];
+
+        sendEntriesRef.current.forEach((entry) => {
+          entry.controller.abort();
+          entry.paused = true;
+          const tl = timelineFilesRef.current.find(
+            (f) => f.id === entry.fileId
+          );
+          if (
+            tl &&
+            (tl.status === "transferring" || tl.status === "paused")
+          ) {
+            unfinishedSends.push({
+              entry,
+              timeline: {
+                ...tl,
+                status: "paused",
+                speedBps: 0,
+                etaSeconds: null,
+              },
+            });
+          }
+        });
+
+        receiveEntriesRef.current.forEach((entry) => {
+          const tl = timelineFilesRef.current.find((f) => f.id === entry.id);
+          if (
+            tl &&
+            (tl.status === "transferring" || tl.status === "paused") &&
+            !entry.cancelled
+          ) {
+            entry.paused = true;
+            unfinishedReceives.push({
+              entry,
+              timeline: {
+                ...tl,
+                bytesTransferred: entry.receivedBytes,
+                status: "paused",
+                speedBps: 0,
+                etaSeconds: null,
+              },
+            });
+          } else {
+            entry.cancelled = true;
+            if (entry.diskPipeline) void entry.diskPipeline.abort();
+            workerRef.current?.postMessage({
+              type: "discardFile",
+              payload: { fileId: entry.id },
+            });
+          }
+        });
+
+        sendEntriesRef.current.clear();
+        receiveEntriesRef.current.clear();
+
+        if (unfinishedSends.length > 0 || unfinishedReceives.length > 0) {
+          discardInterruptedSnapshot();
+          interruptedSessionRef.current = {
+            peerId: preserveForReconnectPeerId,
+            sends: unfinishedSends,
+            receives: unfinishedReceives,
+          };
+          return;
+        }
+      }
+
+      sendEntriesRef.current.forEach((entry) => {
+        entry.cancelled = true;
+        entry.controller.abort();
+      });
+      sendEntriesRef.current.clear();
+
+      receiveEntriesRef.current.forEach((entry) => {
+        entry.cancelled = true;
+        if (entry.diskPipeline) {
+          void entry.diskPipeline.abort();
+        }
+      });
+      receiveEntriesRef.current.clear();
+      completedDiskHandlesRef.current.clear();
+      workerRef.current?.postMessage({ type: "clearAll" });
+    },
+    [discardInterruptedSnapshot]
+  );
+
   const resetSession = useCallback(
-    (nextState: SignalingState = "idle") => {
+    (
+      nextState: SignalingState = "idle",
+      options?: { preserveForPeerId?: number }
+    ) => {
       clearCallTimeout();
-      abortAllTransfers();
+      recordSessionSummary();
+      abortAllTransfers(options?.preserveForPeerId);
       revokeAllPreviews();
       transferMetricsRef.current.clear();
-      workerRef.current?.postMessage({ type: "clearAll" });
 
       if (pendingPeerRef.current) {
         localCloseRef.current = true;
@@ -382,11 +723,12 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       setIncomingCall(undefined);
       setPeerID(undefined);
       setPeerNickname("");
+      setConnectionStats({ mode: "Connected", rttMs: null });
       setTimelineFiles([]);
       setMessages([]);
       setSignalingState(nextState);
     },
-    [abortAllTransfers, clearCallTimeout, revokeAllPreviews]
+    [abortAllTransfers, clearCallTimeout, recordSessionSummary, revokeAllPreviews]
   );
 
   // Worker lifecycle
@@ -415,6 +757,26 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         setTimelineFiles((prev) =>
           prev.map((f) => (f.id === fileId ? { ...f, previewUrl: url } : f))
         );
+      } else if (type === "getShareFile/callback") {
+        const { requestId, blob } = payload as {
+          requestId: string;
+          blob: Blob;
+        };
+        const resolver = shareResolversRef.current.get(requestId);
+        if (resolver) {
+          shareResolversRef.current.delete(requestId);
+          resolver.resolve(blob);
+        }
+      } else if (type === "getShareFile/error") {
+        const { requestId, error } = payload as {
+          requestId: string;
+          error: string;
+        };
+        const resolver = shareResolversRef.current.get(requestId);
+        if (resolver) {
+          shareResolversRef.current.delete(requestId);
+          resolver.reject(new Error(error || "File unavailable"));
+        }
       } else if (type === "getFilesForZip/callback") {
         const { requestId, items } = payload as {
           requestId: string;
@@ -441,6 +803,81 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       revokeAllPreviews();
     };
   }, [revokeAllPreviews]);
+
+  // Poll RTCPeerConnection.getStats() for connection mode & RTT latency
+  useEffect(() => {
+    if (signalingState !== "connected") return;
+
+    const readStats = async () => {
+      const pc = (
+        activePeerRef.current as
+          | (SimplePeerInstance & { _pc?: RTCPeerConnection })
+          | null
+      )?._pc;
+      if (!pc || typeof pc.getStats !== "function") return;
+
+      try {
+        const report = await pc.getStats();
+        let activePair: {
+          currentRoundTripTime?: number;
+          localCandidateId?: string;
+          remoteCandidateId?: string;
+        } | null = null;
+
+        report.forEach((stat) => {
+          if (
+            stat.type === "candidate-pair" &&
+            (stat.nominated || stat.state === "succeeded")
+          ) {
+            activePair = stat;
+          }
+        });
+
+        if (!activePair) return;
+
+        const pair = activePair as {
+          currentRoundTripTime?: number;
+          localCandidateId?: string;
+          remoteCandidateId?: string;
+        };
+
+        const local = pair.localCandidateId
+          ? report.get(pair.localCandidateId)
+          : undefined;
+        const remote = pair.remoteCandidateId
+          ? report.get(pair.remoteCandidateId)
+          : undefined;
+
+        const localType = local?.candidateType as string | undefined;
+        const remoteType = remote?.candidateType as string | undefined;
+
+        let mode: ConnectionMode = "Connected";
+        if (localType === "relay" || remoteType === "relay") {
+          mode = "Relayed";
+        } else if (localType === "host" && remoteType === "host") {
+          mode = "Direct LAN";
+        } else if (localType || remoteType) {
+          mode = "Direct";
+        }
+
+        const rttMs =
+          typeof pair.currentRoundTripTime === "number"
+            ? Math.max(1, Math.round(pair.currentRoundTripTime * 1000))
+            : null;
+
+        setConnectionStats({ mode, rttMs });
+      } catch {
+        // Ignore transient getStats failures
+      }
+    };
+
+    const initial = window.setTimeout(() => void readStats(), 800);
+    const interval = window.setInterval(() => void readStats(), 4000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+    };
+  }, [signalingState]);
 
   // If socket disconnects while negotiating, reset pending call
   useEffect(() => {
@@ -491,10 +928,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   );
 
   const pickDownloadDirectory = useCallback(async () => {
-    if (
-      typeof window === "undefined" ||
-      !("showDirectoryPicker" in window)
-    ) {
+    if (typeof window === "undefined" || !("showDirectoryPicker" in window)) {
       toast.error("Direct folder saving is not supported in this browser");
       return;
     }
@@ -746,7 +1180,12 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
               )
             );
             sendEntriesRef.current.delete(fileId);
-          } else if (!finished && !signal.aborted && !entry.cancelled && !entry.paused) {
+          } else if (
+            !finished &&
+            !signal.aborted &&
+            !entry.cancelled &&
+            !entry.paused
+          ) {
             setTimelineFiles((prev) =>
               prev.map((item) =>
                 item.id === fileId
@@ -784,6 +1223,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         const nick = (header.payload.nickname || "").trim();
         setPeerNickname(nick);
         setLastPeer((prev) => (prev ? { ...prev, nickname: nick } : prev));
+        if (activeSessionMetaRef.current) {
+          upsertRecentPeer(activeSessionMetaRef.current.peerId, nick || undefined);
+        }
       } else if (header.type === "fileTransport/fileInit") {
         const { id, name, relativePath, mimeType, size } = header.payload;
         const cleanPath = sanitizeRelativePath(relativePath, name);
@@ -886,7 +1328,6 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         const rec = receiveEntriesRef.current.get(id);
         if (!rec || rec.cancelled || rec.paused) return;
 
-        // Ignore duplicate/out-of-order chunks on resume
         if (offset < rec.receivedBytes) return;
 
         if (binary && binary.byteLength > 0) {
@@ -956,19 +1397,18 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
               const result = await rec.diskPipeline.close();
               savedToDisk = result.savedToDisk;
 
-              if (
-                result.savedToDisk &&
-                result.fileHandle &&
-                getPreviewKind(rec.mimeType, rec.name, rec.size)
-              ) {
-                const diskFile = await result.fileHandle.getFile();
-                const url = URL.createObjectURL(diskFile);
-                previewUrlsRef.current.set(id, url);
-                setTimelineFiles((prev) =>
-                  prev.map((f) =>
-                    f.id === id ? { ...f, previewUrl: url } : f
-                  )
-                );
+              if (result.savedToDisk && result.fileHandle) {
+                completedDiskHandlesRef.current.set(id, result.fileHandle);
+                if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
+                  const diskFile = await result.fileHandle.getFile();
+                  const url = URL.createObjectURL(diskFile);
+                  previewUrlsRef.current.set(id, url);
+                  setTimelineFiles((prev) =>
+                    prev.map((f) =>
+                      f.id === id ? { ...f, previewUrl: url } : f
+                    )
+                  );
+                }
               } else if (!result.savedToDisk) {
                 if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
                   workerRef.current?.postMessage({
@@ -1079,6 +1519,35 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           )
         );
         enqueueSendFromOffset(entry, offset);
+      } else if (header.type === "fileTransport/resumeQuery") {
+        const { pendingReceives } = header.payload;
+        let resumedCount = 0;
+
+        for (const pending of pendingReceives) {
+          const match =
+            sendEntriesRef.current.get(pending.id) ||
+            Array.from(sendEntriesRef.current.values()).find(
+              (s) =>
+                s.relativePath === pending.relativePath &&
+                s.file.size === pending.size
+            );
+
+          if (match && !match.cancelled) {
+            resumedCount += 1;
+            setTimelineFiles((prev) =>
+              prev.map((f) =>
+                f.id === match.fileId
+                  ? { ...f, status: "transferring", pausedBy: undefined }
+                  : f
+              )
+            );
+            enqueueSendFromOffset(match, pending.receivedBytes);
+          }
+        }
+
+        if (resumedCount > 0) {
+          toast.success(`Resumed ${resumedCount} interrupted upload(s)`);
+        }
       } else if (header.type === "fileTransport/sendingCancelled") {
         const { fileId } = header.payload;
         const rec = receiveEntriesRef.current.get(fileId);
@@ -1127,9 +1596,21 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         setMessages((prev) => [...prev, incoming]);
         notifySound("message");
         sendBrowserNotification("New message", text.slice(0, 80));
+
+        if (autoCopyRef.current) {
+          void copyText(text).then((ok) => {
+            if (ok) toast.success("Message copied to clipboard");
+          });
+        }
       }
     },
-    [computeTransferMetrics, enqueueSendFromOffset, notifySound, sendPacket]
+    [
+      computeTransferMetrics,
+      enqueueSendFromOffset,
+      notifySound,
+      sendPacket,
+      upsertRecentPeer,
+    ]
   );
 
   const attachPeerHandlers = useCallback(
@@ -1148,11 +1629,18 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
       peer.on("connect", () => {
         clearCallTimeout();
+        autoReconnectRef.current = null;
         pendingPeerRef.current = null;
         activePeerRef.current = peer;
         setIncomingCall(undefined);
         setPeerID(targetPeerId);
         setLastPeer({ id: targetPeerId });
+        upsertRecentPeer(targetPeerId);
+        activeSessionMetaRef.current = {
+          id: generateId(),
+          peerId: targetPeerId,
+          startedAt: Date.now(),
+        };
         setSignalingState("connected");
         notifySound("connected");
         toast.success(`Connected to #${targetPeerId}`);
@@ -1170,6 +1658,63 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
             // Ignore greeting error
           }
         }
+
+        // Auto-retry unfinished transfers if reconnecting to the same peer
+        const snap = interruptedSessionRef.current;
+        if (snap && snap.peerId === targetPeerId) {
+          interruptedSessionRef.current = null;
+          const restoredFiles: TimelineFile[] = [];
+
+          snap.sends.forEach(({ entry, timeline }) => {
+            sendEntriesRef.current.set(entry.fileId, entry);
+            restoredFiles.push(timeline);
+          });
+
+          const pendingReceives: Array<{
+            id: string;
+            name: string;
+            relativePath: string;
+            size: number;
+            receivedBytes: number;
+          }> = [];
+
+          snap.receives.forEach(({ entry, timeline }) => {
+            entry.paused = false;
+            receiveEntriesRef.current.set(entry.id, entry);
+            restoredFiles.push({
+              ...timeline,
+              status: "transferring",
+              pausedBy: undefined,
+            });
+            pendingReceives.push({
+              id: entry.id,
+              name: entry.name,
+              relativePath: entry.relativePath,
+              size: entry.size,
+              receivedBytes: entry.receivedBytes,
+            });
+          });
+
+          if (restoredFiles.length > 0) {
+            setTimelineFiles(restoredFiles);
+          }
+
+          if (pendingReceives.length > 0) {
+            try {
+              peer.write(
+                encodeFrame({
+                  type: "fileTransport/resumeQuery",
+                  payload: { pendingReceives },
+                })
+              );
+              toast("Resuming interrupted download(s)...");
+            } catch {
+              // Ignore resume query send error
+            }
+          }
+        } else if (snap) {
+          discardInterruptedSnapshot();
+        }
       });
 
       peer.on("data", handleIncomingFrame);
@@ -1177,12 +1722,23 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       peer.on("error", (err: Error & { code?: string }) => {
         if (localCloseRef.current) return;
         const wasConnected = activePeerRef.current === peer;
-        resetSession("idle");
-        toast.error(
-          wasConnected
-            ? "Peer connection lost"
-            : err?.message || "Failed to establish peer connection"
-        );
+        resetSession("idle", {
+          preserveForPeerId: wasConnected ? targetPeerId : undefined,
+        });
+        if (
+          wasConnected &&
+          wasInitiatorRef.current &&
+          interruptedSessionRef.current?.peerId === targetPeerId
+        ) {
+          autoReconnectRef.current = { peerId: targetPeerId, attempts: 0 };
+          toast("Connection interrupted — attempting auto-reconnect...");
+        } else {
+          toast.error(
+            wasConnected
+              ? "Peer connection lost — reconnect to resume"
+              : err?.message || "Failed to establish peer connection"
+          );
+        }
       });
 
       peer.on("close", () => {
@@ -1191,13 +1747,59 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           return;
         }
         const wasConnected = activePeerRef.current === peer;
-        resetSession("idle");
+        resetSession("idle", {
+          preserveForPeerId: wasConnected ? targetPeerId : undefined,
+        });
         if (wasConnected) {
-          toast("Peer disconnected", { icon: "🔌" });
+          if (
+            wasInitiatorRef.current &&
+            interruptedSessionRef.current?.peerId === targetPeerId
+          ) {
+            autoReconnectRef.current = { peerId: targetPeerId, attempts: 0 };
+            toast("Peer disconnected — attempting auto-reconnect...");
+          } else {
+            toast("Peer disconnected", { icon: "🔌" });
+          }
         }
       });
     },
-    [clearCallTimeout, handleIncomingFrame, notifySound, resetSession]
+    [
+      clearCallTimeout,
+      discardInterruptedSnapshot,
+      handleIncomingFrame,
+      notifySound,
+      resetSession,
+      upsertRecentPeer,
+    ]
+  );
+
+  const startCalleeAnswer = useCallback(
+    (callData: ICallData) => {
+      if (
+        interruptedSessionRef.current &&
+        interruptedSessionRef.current.peerId !== callData.callerId
+      ) {
+        discardInterruptedSnapshot();
+      }
+
+      wasInitiatorRef.current = false;
+      setIncomingCall(undefined);
+      setPeerID(callData.callerId);
+      setSignalingState("connecting");
+
+      const callee = new Peer({ initiator: false, trickle: false });
+      pendingPeerRef.current = callee;
+      attachPeerHandlers(callee, callData.callerId, false);
+      callee.signal(callData.signal);
+
+      callTimeoutRef.current = window.setTimeout(() => {
+        if (signalingStateRef.current === "connecting") {
+          resetSession("idle");
+          toast.error("Connection handshake timed out");
+        }
+      }, CALL_TIMEOUT_MS);
+    },
+    [attachPeerHandlers, discardInterruptedSnapshot, resetSession]
   );
 
   // Signaling socket events
@@ -1213,6 +1815,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       } else {
         toast.error("Connection request failed");
       }
+      autoReconnectRef.current = null;
       resetSession("idle");
     }
   );
@@ -1223,6 +1826,22 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         type: "busy",
         payload: { callerId: incoming.callerId },
       });
+      return;
+    }
+
+    const isInterruptedReconnect =
+      interruptedSessionRef.current?.peerId === incoming.callerId;
+    const isTrustedCaller = trustedPeersRef.current.some(
+      (p) => p.id === incoming.callerId
+    );
+
+    if (isInterruptedReconnect || isTrustedCaller) {
+      toast.success(
+        isInterruptedReconnect
+          ? `Auto-reconnecting with #${incoming.callerId}`
+          : `Auto-accepted trusted device #${incoming.callerId}`
+      );
+      startCalleeAnswer(incoming);
       return;
     }
 
@@ -1263,6 +1882,14 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         return;
       }
 
+      if (
+        interruptedSessionRef.current &&
+        interruptedSessionRef.current.peerId !== targetPeerId
+      ) {
+        discardInterruptedSnapshot();
+      }
+
+      wasInitiatorRef.current = true;
       resetSession("connecting");
       setPeerID(targetPeerId);
 
@@ -1277,29 +1904,54 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         }
       }, CALL_TIMEOUT_MS);
     },
-    [attachPeerHandlers, resetSession]
+    [attachPeerHandlers, discardInterruptedSnapshot, resetSession]
   );
+
+  // Auto-reconnect initiator after transient Wi-Fi / screen-lock drops
+  useEffect(() => {
+    if (signalingState !== "idle" || !isSocketConnected) return;
+
+    let retryTimer: number | null = null;
+    const attemptReconnect = () => {
+      const pending = autoReconnectRef.current;
+      if (!pending || pending.attempts >= 2 || document.hidden) return;
+      if (signalingStateRef.current !== "idle") return;
+
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(() => {
+        const current = autoReconnectRef.current;
+        if (
+          !current ||
+          current.attempts >= 2 ||
+          document.hidden ||
+          signalingStateRef.current !== "idle"
+        ) {
+          return;
+        }
+        current.attempts += 1;
+        call(current.peerId);
+      }, 1400);
+    };
+
+    attemptReconnect();
+    document.addEventListener("visibilitychange", attemptReconnect);
+    return () => {
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      document.removeEventListener("visibilitychange", attemptReconnect);
+    };
+  }, [call, isSocketConnected, signalingState]);
 
   const acceptIncomingCall = useCallback(() => {
     if (!incomingCall || signalingStateRef.current !== "incoming") return;
+    startCalleeAnswer(incomingCall);
+  }, [incomingCall, startCalleeAnswer]);
 
-    const callData = incomingCall;
-    setIncomingCall(undefined);
-    setPeerID(callData.callerId);
-    setSignalingState("connecting");
-
-    const callee = new Peer({ initiator: false, trickle: false });
-    pendingPeerRef.current = callee;
-    attachPeerHandlers(callee, callData.callerId, false);
-    callee.signal(callData.signal);
-
-    callTimeoutRef.current = window.setTimeout(() => {
-      if (signalingStateRef.current === "connecting") {
-        resetSession("idle");
-        toast.error("Connection handshake timed out");
-      }
-    }, CALL_TIMEOUT_MS);
-  }, [attachPeerHandlers, incomingCall, resetSession]);
+  const acceptAndTrustIncomingCall = useCallback(() => {
+    if (!incomingCall || signalingStateRef.current !== "incoming") return;
+    trustPeer(incomingCall.callerId);
+    toast.success(`Device #${incomingCall.callerId} marked as trusted`);
+    startCalleeAnswer(incomingCall);
+  }, [incomingCall, startCalleeAnswer, trustPeer]);
 
   const rejectIncomingCall = useCallback(() => {
     if (!incomingCall) return;
@@ -1313,18 +1965,23 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   const cancelOutgoingCall = useCallback(() => {
     if (signalingStateRef.current !== "connecting") return;
+    autoReconnectRef.current = null;
     resetSession("idle");
     toast("Connection request cancelled");
   }, [resetSession]);
 
   const disconnect = useCallback(() => {
+    autoReconnectRef.current = null;
+    discardInterruptedSnapshot();
     resetSession("idle");
     toast.success("Disconnected");
-  }, [resetSession]);
+  }, [discardInterruptedSnapshot, resetSession]);
 
   const clearLastPeer = useCallback(() => {
+    autoReconnectRef.current = null;
+    discardInterruptedSnapshot();
     setLastPeer(null);
-  }, []);
+  }, [discardInterruptedSnapshot]);
 
   const sendFiles = useCallback(
     (entries: SelectedFileEntry[]) => {
@@ -1488,9 +2145,72 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     workerRef.current?.postMessage({ type: "saveFile", payload: { fileId } });
   }, []);
 
-  const downloadAllAsZip = useCallback(async () => {
+  const saveFiles = useCallback(
+    (fileIds: string[]) => {
+      const targets = timelineFilesRef.current.filter(
+        (f) =>
+          fileIds.includes(f.id) &&
+          f.direction === "down" &&
+          f.status === "completed" &&
+          !f.savedToDisk
+      );
+      if (!targets.length) {
+        toast.error("No downloadable files selected");
+        return;
+      }
+      targets.forEach((f) => saveFile(f.id));
+      toast.success(`Saving ${targets.length} file(s)...`);
+    },
+    [saveFile]
+  );
+
+  const shareFile = useCallback(async (fileId: string) => {
+    const target = timelineFilesRef.current.find((f) => f.id === fileId);
+    if (!target || target.direction !== "down" || target.status !== "completed") {
+      return;
+    }
+
+    try {
+      let fileToShare: File;
+
+      const diskHandle = completedDiskHandlesRef.current.get(fileId);
+      if (target.savedToDisk && diskHandle) {
+        fileToShare = await diskHandle.getFile();
+      } else {
+        if (!workerRef.current) return;
+        const requestId = generateId();
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          shareResolversRef.current.set(requestId, { resolve, reject });
+          workerRef.current?.postMessage({
+            type: "getShareFile",
+            payload: { requestId, fileId },
+          });
+        });
+        fileToShare = new File([blob], target.name, {
+          type: target.mimeType || "application/octet-stream",
+        });
+      }
+
+      if (navigator.canShare && !navigator.canShare({ files: [fileToShare] })) {
+        toast.error("Your browser cannot share this file type");
+        return;
+      }
+
+      await navigator.share({
+        files: [fileToShare],
+        title: target.name,
+      });
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError") {
+        toast.error("Could not open share sheet");
+      }
+    }
+  }, []);
+
+  const downloadFilesAsZip = useCallback(async (fileIds?: string[]) => {
     const validFiles = timelineFilesRef.current.filter(
       (f) =>
+        (!fileIds || fileIds.length === 0 || fileIds.includes(f.id)) &&
         f.direction === "down" &&
         f.status === "completed" &&
         !f.savedToDisk
@@ -1621,6 +2341,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
             previewUrlsRef.current.delete(file.id);
           }
           receiveEntriesRef.current.delete(file.id);
+          completedDiskHandlesRef.current.delete(file.id);
           workerRef.current?.postMessage({
             type: "discardFile",
             payload: { fileId: file.id },
@@ -1665,25 +2386,46 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     incomingCallerId: incomingCall?.callerId,
     lastPeer,
     clearLastPeer,
+    recentPeers,
+    removeRecentPeer,
+    trustedPeers,
+    isPeerTrusted,
+    trustPeer,
+    untrustPeer,
+    sessionHistory,
+    clearSessionHistory,
+    connectionStats,
     timelineFiles,
+    queuedFiles,
+    addQueuedFiles,
+    removeQueuedFile,
+    clearQueuedFiles,
     messages,
     isZipping,
     autoSave,
     setAutoSave,
+    instantSend,
+    setInstantSend,
+    autoCopyMessages,
+    setAutoCopyMessages,
     soundEnabled,
     setSoundEnabled,
     isDirectoryPickerSupported,
+    canShareFiles,
     downloadDirName,
     pickDownloadDirectory,
     clearDownloadDirectory,
     call,
     acceptIncomingCall,
+    acceptAndTrustIncomingCall,
     rejectIncomingCall,
     cancelOutgoingCall,
     disconnect,
     sendFiles,
     saveFile,
-    downloadAllAsZip,
+    saveFiles,
+    shareFile,
+    downloadFilesAsZip,
     pauseTransfer,
     resumeTransfer,
     stopSendingFile,

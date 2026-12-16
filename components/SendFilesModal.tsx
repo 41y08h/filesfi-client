@@ -36,6 +36,7 @@ const SendFilesModal: FC<Props> = ({
       <Dialog
         as="div"
         className="relative z-50"
+        autoFocus
         initialFocus={sendButtonRef}
         onClose={onClose}
       >
@@ -62,7 +63,7 @@ const SendFilesModal: FC<Props> = ({
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <DialogPanel className="bg-gray-200 p-5 rounded-lg max-w-lg w-full overflow-hidden shadow-xl">
+              <DialogPanel className="bg-gray-200 dark:bg-gray-900 dark:text-gray-100 dark:border dark:border-gray-700 p-5 rounded-lg max-w-lg w-full overflow-hidden shadow-xl">
                 <DialogTitle className="flex items-center justify-between">
                   <span className="flex items-center font-bold">
                     <Send className="mr-2 w-4 h-4" />
@@ -70,7 +71,7 @@ const SendFilesModal: FC<Props> = ({
                     {entries.length === 1 ? "file" : "files"}
                     {peerID ? ` to ${peerID}` : ""}
                   </span>
-                  <small className="text-gray-600 font-normal">
+                  <small className="text-gray-600 dark:text-gray-400 font-normal tabular-nums whitespace-nowrap ml-2">
                     {formatFileSize(totalBytes)}
                   </small>
                 </DialogTitle>
@@ -79,7 +80,7 @@ const SendFilesModal: FC<Props> = ({
                   {entries.map((entry) => (
                     <li
                       key={entry.id}
-                      className="flex justify-between items-center py-2 border-b border-gray-300"
+                      className="flex justify-between items-center py-2 border-b border-gray-300 dark:border-gray-700"
                     >
                       <div className="flex items-center min-w-0 flex-1">
                         <FileTypeIcon
@@ -94,7 +95,7 @@ const SendFilesModal: FC<Props> = ({
                             {entry.file.name}
                           </p>
                           {entry.relativePath !== entry.file.name && (
-                            <p className="text-xs text-gray-500 truncate">
+                            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
                               {entry.relativePath}
                             </p>
                           )}
@@ -102,12 +103,14 @@ const SendFilesModal: FC<Props> = ({
                       </div>
 
                       <div className="flex items-center ml-2 flex-shrink-0 gap-2">
-                        <small>{formatFileSize(entry.file.size)}</small>
+                        <small className="tabular-nums whitespace-nowrap">
+                          {formatFileSize(entry.file.size)}
+                        </small>
                         <button
                           type="button"
                           onClick={() => onRemoveEntry(entry.id)}
                           aria-label={`Remove ${entry.file.name}`}
-                          className="text-gray-500 hover:text-red-600 p-1"
+                          className="text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 p-1"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -119,7 +122,7 @@ const SendFilesModal: FC<Props> = ({
                 <div className="flex items-center justify-between mt-4">
                   <button
                     type="button"
-                    className="bg-white hover:bg-gray-100 w-full p-2 rounded-lg text-sm border border-gray-400 transition"
+                    className="bg-white hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 dark:border-gray-600 dark:text-gray-100 w-full p-2 rounded-lg text-sm border border-gray-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                     onClick={onClose}
                   >
                     Cancel
@@ -128,8 +131,10 @@ const SendFilesModal: FC<Props> = ({
                   <button
                     ref={sendButtonRef}
                     type="button"
+                    autoFocus
+                    data-autofocus
                     disabled={entries.length === 0}
-                    className="w-full p-2 bg-blue-800 hover:bg-blue-900 disabled:opacity-50 text-white rounded-lg text-sm transition"
+                    className="w-full p-2 bg-blue-800 hover:bg-blue-900 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-gray-900"
                     onClick={onConfirmSend}
                   >
                     Send

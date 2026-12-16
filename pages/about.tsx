@@ -11,7 +11,7 @@ export default function About() {
         <h1 className="text-center font-bold text-2xl mt-4">
           About the Project
         </h1>
-        <div className="bg-white w-full mt-8 flex justify-center p-4 rounded-lg">
+        <div className="bg-white dark:bg-gray-800 dark:border dark:border-gray-700 w-full mt-8 flex justify-center p-4 rounded-lg">
           <div className="w-full h-64 relative">
             <Image
               src="/webrtc.gif"
@@ -39,7 +39,7 @@ export default function About() {
               <a
                 target="_blank"
                 rel="noreferrer"
-                className="text-blue-800 underline"
+                className="text-blue-800 dark:text-blue-400 underline"
                 href="https://github.com/41y08h/filesfi-api"
               >
                 backend
@@ -48,7 +48,7 @@ export default function About() {
               <a
                 target="_blank"
                 rel="noreferrer"
-                className="text-blue-800 underline"
+                className="text-blue-800 dark:text-blue-400 underline"
                 href="https://github.com/41y08h/filesfi-client"
               >
                 frontend

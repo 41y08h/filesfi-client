@@ -5,9 +5,9 @@ export const isApiHostConfigured = API_HOST.length > 0;
 
 const socket: Socket = io(API_HOST || undefined, {
   autoConnect: false,
-  reconnectionAttempts: 5,
-  reconnectionDelay: 1500,
-  timeout: 10000,
+  reconnectionAttempts: 10,
+  reconnectionDelay: 2000,
+  timeout: 120_000,
 });
 
 export default socket;

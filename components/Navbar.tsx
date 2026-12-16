@@ -1,9 +1,13 @@
 import React, { FC } from "react";
 import Link from "next/link";
+import { Moon, Sun } from "lucide-react";
+import { useTheme } from "../providers/ThemeProvider";
 
 const Navbar: FC = () => {
+  const { theme, toggleTheme } = useTheme();
+
   return (
-    <nav className="w-full max-w-5xl h-16 px-5 py-4 md:px-8 font-light bg-gray-900 text-white">
+    <nav className="w-full max-w-5xl h-16 px-5 py-4 md:px-8 font-light bg-gray-900 dark:bg-gray-950 text-white border-b border-transparent dark:border-gray-800">
       <ul className="flex items-center justify-between h-full">
         <li>
           <Link href="/" className="flex items-center">
@@ -18,10 +22,27 @@ const Navbar: FC = () => {
             <span className="ml-2 text-lg">FilesFi</span>
           </Link>
         </li>
-        <li>
+        <li className="flex items-center gap-4">
           <Link href="/about" className="hover:text-gray-300 transition">
             About
           </Link>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+            title={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 transition"
+          >
+            {theme === "dark" ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+          </button>
         </li>
       </ul>
     </nav>

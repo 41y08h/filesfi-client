@@ -49,6 +49,22 @@ self.addEventListener("message", (event) => {
         name: entry.name,
       },
     });
+  } else if (type === "getShareFile") {
+    const { requestId, fileId } = payload;
+    const entry = files.get(fileId);
+    if (!entry) {
+      self.postMessage({
+        type: "getShareFile/error",
+        payload: { requestId, error: "File buffer is no longer available" },
+      });
+      return;
+    }
+
+    const blob = new Blob(entry.chunks, { type: entry.mimeType });
+    self.postMessage({
+      type: "getShareFile/callback",
+      payload: { requestId, fileId, blob },
+    });
   } else if (type === "getFilesForZip") {
     const { requestId, fileIds } = payload;
     const items = [];

@@ -58,3 +58,41 @@ export interface LastPeerInfo {
   id: number;
   nickname?: string;
 }
+
+export type ConnectionMode = "Direct LAN" | "Direct" | "Relayed" | "Connected";
+
+export interface ConnectionStats {
+  mode: ConnectionMode;
+  rttMs: number | null;
+}
+
+export interface RecentPeer {
+  id: number;
+  nickname?: string;
+  lastConnectedAt: number;
+}
+
+export interface SessionHistoryEntry {
+  id: string;
+  peerId: number;
+  peerNickname?: string;
+  startedAt: number;
+  endedAt: number;
+  filesSent: number;
+  filesReceived: number;
+  totalBytes: number;
+  fileNames: string[];
+}
+
+export interface NearbyPeer {
+  id: number;
+  nickname?: string;
+  deviceLabel?: string;
+  source?: "network" | "tab";
+}
+
+export interface TrustedPeer {
+  id: number;
+  nickname?: string;
+  trustedAt: number;
+}

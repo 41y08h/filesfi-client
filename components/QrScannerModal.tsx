@@ -113,7 +113,7 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
 
   return (
     <Transition appear show={isOpen} as={Fragment}>
-      <Dialog as="div" className="relative z-50" onClose={onClose}>
+      <Dialog as="div" className="relative z-50" autoFocus onClose={onClose}>
         <TransitionChild
           as={Fragment}
           enter="ease-in duration-200 transition-opacity"
@@ -137,11 +137,11 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <DialogPanel className="bg-gray-200 p-5 rounded-lg max-w-lg w-full overflow-hidden relative shadow-xl">
+              <DialogPanel className="bg-gray-200 dark:bg-gray-900 dark:text-gray-100 dark:border dark:border-gray-700 p-5 rounded-lg max-w-lg w-full overflow-hidden relative shadow-xl">
                 <button
                   type="button"
                   aria-label="Close scanner"
-                  className="absolute top-5 right-5 text-gray-700 hover:text-black"
+                  className="absolute top-5 right-5 text-gray-700 hover:text-black dark:text-gray-300 dark:hover:text-white"
                   onClick={onClose}
                 >
                   <X className="w-5 h-5" />
@@ -173,8 +173,10 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
+                    autoFocus
+                    data-autofocus
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 bg-white border border-gray-400 hover:bg-gray-100 px-3 py-1.5 rounded-lg text-xs font-medium transition"
+                    className="inline-flex items-center gap-1.5 bg-white border border-gray-400 hover:bg-gray-100 dark:bg-gray-800 dark:border-gray-600 dark:hover:bg-gray-700 dark:text-gray-100 px-3 py-1.5 rounded-lg text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     <ImagePlus className="w-4 h-4" />
                     Upload QR image
@@ -194,7 +196,7 @@ const QrScannerModal: FC<Props> = ({ isOpen, onClose, onDetected }) => {
                     <button
                       type="button"
                       onClick={handleSwitchCamera}
-                      className="inline-flex items-center gap-1.5 bg-gray-900 text-white hover:bg-gray-800 px-3 py-1.5 rounded-lg text-xs font-medium transition"
+                      className="inline-flex items-center gap-1.5 bg-gray-900 text-white hover:bg-gray-800 dark:bg-blue-600 dark:hover:bg-blue-700 px-3 py-1.5 rounded-lg text-xs font-medium transition"
                     >
                       <RefreshCw className="w-4 h-4" />
                       Switch camera

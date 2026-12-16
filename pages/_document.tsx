@@ -1,5 +1,17 @@
 import { Head, Html, Main, NextScript } from "next/document";
 
+const themeInitScript = `
+(function () {
+  try {
+    var saved = window.localStorage.getItem("filesfi-theme");
+    var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (saved === "dark" || (!saved && prefersDark)) {
+      document.documentElement.classList.add("dark");
+    }
+  } catch (e) {}
+})();
+`;
+
 export default function Document() {
   return (
     <Html lang="en">
@@ -9,6 +21,7 @@ export default function Document() {
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
       </Head>
       <body>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <Main />
         <NextScript />
       </body>

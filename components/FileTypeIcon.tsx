@@ -43,7 +43,7 @@ const FileTypeIcon: FC<Props> = ({ mimeType, filename, className = "" }) => {
 
   return (
     <span
-      className={`bg-black text-white rounded-md p-2 flex-shrink-0 inline-flex items-center justify-center ${className}`}
+      className={`bg-black dark:bg-gray-950 text-white border border-transparent dark:border-gray-700 rounded-md p-2 flex-shrink-0 inline-flex items-center justify-center ${className}`}
     >
       <Icon className="w-4 h-4" />
     </span>

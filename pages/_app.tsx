@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import type { AppProps } from "next/app";
 import { Inter } from "next/font/google";
 import Layout from "../components/Layout";
+import { ThemeProvider } from "../providers/ThemeProvider";
 import { WebSocketProvider } from "../providers/WebSocketProvider";
 import { WebRTCProvider } from "../providers/WebRTCProvider";
 
@@ -31,13 +32,15 @@ export default function App({ Component, pageProps }: AppProps) {
         }
       `}</style>
       <div className={`${inter.className} ${inter.variable} font-sans`}>
-        <WebSocketProvider>
-          <WebRTCProvider>
-            <Layout>
-              <Component {...pageProps} />
-            </Layout>
-          </WebRTCProvider>
-        </WebSocketProvider>
+        <ThemeProvider>
+          <WebSocketProvider>
+            <WebRTCProvider>
+              <Layout>
+                <Component {...pageProps} />
+              </Layout>
+            </WebRTCProvider>
+          </WebSocketProvider>
+        </ThemeProvider>
       </div>
     </>
   );

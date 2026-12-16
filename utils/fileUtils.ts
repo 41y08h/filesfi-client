@@ -274,3 +274,111 @@ export function getPreviewKind(
 export function isPreviewableImage(mimeType: string, filename: string): boolean {
   return getPreviewKind(mimeType, filename, 1) === "image";
 }
+
+/**
+ * Returns a short, human-friendly OS + browser label (e.g. "Android · Chrome")
+ * for nearby device discovery cards.
+ */
+export function getDeviceLabel(): string {
+  if (typeof navigator === "undefined") return "Browser";
+  const ua = navigator.userAgent || "";
+
+  let os = "Device";
+  if (/Android/i.test(ua)) os = "Android";
+  else if (/iPhone/i.test(ua)) os = "iPhone";
+  else if (/iPad/i.test(ua)) os = "iPad";
+  else if (/Windows/i.test(ua)) os = "Windows";
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = "macOS";
+  else if (/Linux/i.test(ua)) os = "Linux";
+
+  let browser = "";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/OPR\//i.test(ua)) browser = "Opera";
+  else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
+  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = "Safari";
+
+  return browser ? `${os} · ${browser}` : os;
+}
+
+export interface ClipboardPayload {
+  entries: SelectedFileEntry[];
+  text: string | null;
+  error?: "unavailable" | "denied" | "empty";
+}
+
+/**
+ * Reads copied images/files or text from the async Clipboard API for one-tap mobile/desktop pasting.
+ */
+export async function readClipboardPayload(): Promise<ClipboardPayload> {
+  if (typeof window === "undefined" || !navigator.clipboard) {
+    return { entries: [], text: null, error: "unavailable" };
+  }
+
+  const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+
+  if (typeof navigator.clipboard.read === "function") {
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      let textValue: string | null = null;
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const fileType = item.types.find(
+          (t) =>
+            t.startsWith("image/") ||
+            t.startsWith("audio/") ||
+            t.startsWith("video/") ||
+            t === "application/pdf"
+        );
+        if (fileType) {
+          const blob = await item.getType(fileType);
+          const ext =
+            fileType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+          const suffix = items.length > 1 ? `-${i + 1}` : "";
+          files.push(
+            new File([blob], `pasted-${stamp}${suffix}.${ext}`, {
+              type: fileType,
+            })
+          );
+          continue;
+        }
+
+        if (!textValue && item.types.includes("text/plain")) {
+          const textBlob = await item.getType("text/plain");
+          const rawText = (await textBlob.text()).trim();
+          if (rawText) textValue = rawText;
+        }
+      }
+
+      if (files.length > 0 || textValue) {
+        return {
+          entries: files.length > 0 ? normalizeSelectedFiles(files) : [],
+          text: textValue,
+        };
+      }
+      return { entries: [], text: null, error: "empty" };
+    } catch (err) {
+      // Fall back to readText() when clipboard.read() is blocked/unsupported
+      if (err instanceof DOMException && err.name === "NotAllowedError") {
+        // Still try readText in case only binary read was restricted
+      }
+    }
+  }
+
+  if (typeof navigator.clipboard.readText === "function") {
+    try {
+      const rawText = (await navigator.clipboard.readText()).trim();
+      if (!rawText) return { entries: [], text: null, error: "empty" };
+      return { entries: [], text: rawText };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "NotAllowedError") {
+        return { entries: [], text: null, error: "denied" };
+      }
+      return { entries: [], text: null, error: "unavailable" };
+    }
+  }
+
+  return { entries: [], text: null, error: "unavailable" };
+}
