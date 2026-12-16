@@ -34,6 +34,7 @@ interface WebSocketContextValue {
 
 const NEARBY_CHANNEL_NAME = "filesfi-nearby";
 const TAB_PEER_TTL_MS = 10_000;
+const CONNECT_GRACE_MS = 120_000;
 
 interface BroadcastPayload {
   type: "presence" | "ping" | "leave";
@@ -76,9 +77,40 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
   const assignedNicknameRef = useRef("");
   const idRef = useRef<number | null>(null);
   const lastAssignedIdRef = useRef<number | null>(null);
+  const connectDeadlineTimerRef = useRef<number | null>(null);
+  const hasTimedOutRef = useRef(false);
+  const lastConnectErrorRef = useRef<string | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const tabSeenRef = useRef<Map<number, NearbyPeer & { seenAt: number }>>(
     new Map()
+  );
+
+  const clearConnectDeadline = useCallback(() => {
+    if (connectDeadlineTimerRef.current !== null) {
+      window.clearTimeout(connectDeadlineTimerRef.current);
+      connectDeadlineTimerRef.current = null;
+    }
+  }, []);
+
+  const armConnectDeadline = useCallback(
+    (reset = false) => {
+      if (typeof window === "undefined") return;
+      if (!reset && connectDeadlineTimerRef.current !== null) return;
+      clearConnectDeadline();
+      hasTimedOutRef.current = false;
+      connectDeadlineTimerRef.current = window.setTimeout(() => {
+        connectDeadlineTimerRef.current = null;
+        if (socket.connected) return;
+        hasTimedOutRef.current = true;
+        setSocketStatus("error");
+        setErrorMessage(
+          lastConnectErrorRef.current
+            ? `Unable to reach signaling server (${API_HOST}): ${lastConnectErrorRef.current}`
+            : `Unable to reach signaling server (${API_HOST}) after 2 minutes`
+        );
+      }, CONNECT_GRACE_MS);
+    },
+    [clearConnectDeadline]
   );
 
   const emitServerAnnounce = useCallback((nickname: string) => {
@@ -164,6 +196,9 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
   }, []);
 
   useEventSubscription("connect", () => {
+    clearConnectDeadline();
+    hasTimedOutRef.current = false;
+    lastConnectErrorRef.current = null;
     setErrorMessage(null);
     emitJoin();
   });
@@ -227,13 +262,21 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     }
   );
 
-  useEventSubscription("disconnect", () => {
+  useEventSubscription<[reason?: string]>("disconnect", (reason) => {
     broadcastTabPresence("leave");
     idRef.current = null;
     setIsSocketConnected(false);
     setId(null);
     setNetworkPeers([]);
-    setSocketStatus(isApiHostConfigured ? "connecting" : "unconfigured");
+    if (isApiHostConfigured) {
+      setSocketStatus("connecting");
+      armConnectDeadline(true);
+      if (reason === "io server disconnect") {
+        socket.connect();
+      }
+    } else {
+      setSocketStatus("unconfigured");
+    }
   });
 
   useEventSubscription("connect_error", (err: Error) => {
@@ -241,18 +284,28 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     idRef.current = null;
     setId(null);
     setNetworkPeers([]);
-    setSocketStatus("error");
-    setErrorMessage(
-      err?.message
-        ? `Unable to reach signaling server (${API_HOST}): ${err.message}`
-        : `Unable to reach signaling server (${API_HOST})`
-    );
+    lastConnectErrorRef.current = err?.message || null;
+
+    if (hasTimedOutRef.current) {
+      setSocketStatus("error");
+      setErrorMessage(
+        err?.message
+          ? `Unable to reach signaling server (${API_HOST}): ${err.message}`
+          : `Unable to reach signaling server (${API_HOST})`
+      );
+    } else {
+      setSocketStatus("connecting");
+      armConnectDeadline(false);
+    }
   });
 
   useEffect(() => {
     if (!isApiHostConfigured) return;
 
+    armConnectDeadline(true);
+
     if (socket.connected) {
+      clearConnectDeadline();
       emitJoin();
     } else {
       socket.connect();
@@ -261,6 +314,7 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     // Wake sleeping mobile connections immediately on returning from Gallery/Camera
     const wakeSocket = () => {
       if (!document.hidden && !socket.connected) {
+        armConnectDeadline(false);
         socket.connect();
       }
     };
@@ -268,11 +322,12 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     window.addEventListener("focus", wakeSocket);
 
     return () => {
+      clearConnectDeadline();
       document.removeEventListener("visibilitychange", wakeSocket);
       window.removeEventListener("focus", wakeSocket);
       socket.disconnect();
     };
-  }, [emitJoin]);
+  }, [armConnectDeadline, clearConnectDeadline, emitJoin]);
 
   // Same-browser tab discovery via BroadcastChannel + pruning
   useEffect(() => {
@@ -394,14 +449,18 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
 
   const retryConnection = useCallback(() => {
     if (!isApiHostConfigured) return;
+    hasTimedOutRef.current = false;
+    lastConnectErrorRef.current = null;
     setErrorMessage(null);
     setSocketStatus("connecting");
+    armConnectDeadline(true);
     if (socket.connected) {
+      clearConnectDeadline();
       emitJoin();
     } else {
       socket.connect();
     }
-  }, [emitJoin]);
+  }, [armConnectDeadline, clearConnectDeadline, emitJoin]);
 
   const value: WebSocketContextValue = {
     id,
