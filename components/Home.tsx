@@ -9,77 +9,67 @@ import React, {
 import { useRouter } from "next/router";
 import {
   Archive,
-  Bell,
-  BellOff,
   CheckSquare,
   Download,
   FileX,
   Folder,
   FolderCheck,
   FolderInput,
-  Link2,
   Loader2,
-  PhoneOff,
   Search,
-  Shield,
-  ShieldCheck,
   Square,
   Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { SelectedFileEntry, TimelineFile } from "../interfaces/call";
-import { useWebSocket } from "../providers/WebSocketProvider";
+import { SelectedFileEntry } from "../interfaces/call";
 import { useWebRTC } from "../providers/WebRTCProvider";
 import {
   extractFilesFromDataTransfer,
   normalizeClipboardFiles,
   normalizeSelectedFiles,
 } from "../utils/fileUtils";
-import { requestNotificationPermission } from "../utils/alerts";
 import CaptureModal from "./CaptureModal";
-import ConnectingScreen from "./ConnectingScreen";
 import ConnectScreen from "./ConnectScreen";
 import FileInput from "./FileInput";
-import MediaPreviewModal from "./MediaPreviewModal";
+import MediaPreviewModal, {
+  PreviewableItem,
+  timelineToPreviewItem,
+} from "./MediaPreviewModal";
 import PeerMessagesPanel from "./PeerMessagesPanel";
-import SendFilesModal from "./SendFilesModal";
+import StagedFilesTray from "./StagedFilesTray";
 import TimelineFilesListItem from "./TimelineFilesListItem";
 
 const DEFAULT_TITLE = "FilesFi - Share files with ease";
 
 const Home: FC = () => {
   const router = useRouter();
-  const { id, isSocketConnected } = useWebSocket();
   const {
     signalingState,
-    peerID,
-    peerNickname,
-    connectionStats,
-    isPeerTrusted,
-    trustPeer,
-    untrustPeer,
+    peerActivities,
     timelineFiles,
-    queuedFiles,
-    addQueuedFiles,
-    clearQueuedFiles,
+    stagedFiles,
+    addStagedFiles,
+    removeStagedFile,
+    clearStagedFiles,
     messages,
+    clearMessages,
     isZipping,
     autoSave,
     setAutoSave,
     instantSend,
     setInstantSend,
+    keepStagedAfterSend,
+    setKeepStagedAfterSend,
     autoCopyMessages,
     setAutoCopyMessages,
-    soundEnabled,
-    setSoundEnabled,
     isDirectoryPickerSupported,
     canShareFiles,
     downloadDirName,
     pickDownloadDirectory,
     clearDownloadDirectory,
-    disconnect,
+    sendToPeers,
     sendFiles,
     saveFile,
     saveFiles,
@@ -93,10 +83,12 @@ const Home: FC = () => {
     sendMessage,
   } = useWebRTC();
 
-  const [pendingEntries, setPendingEntries] = useState<SelectedFileEntry[]>([]);
-  const [isSendingModalOpen, setIsSendingModalOpen] = useState(false);
+  const [noteText, setNoteText] = useState("");
   const [isCaptureOpen, setIsCaptureOpen] = useState(false);
-  const [previewFile, setPreviewFile] = useState<TimelineFile | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    source: "timeline" | "staged";
+    id: string;
+  } | null>(null);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -115,35 +107,33 @@ const Home: FC = () => {
     signalingStateRef.current = signalingState;
   });
 
+  const handleAddFiles = useCallback(
+    (entries: SelectedFileEntry[]) => {
+      if (!entries.length) return;
+      if (signalingStateRef.current === "connected" && instantSendRef.current) {
+        sendFiles(entries);
+        toast.success(
+          `Sending ${entries.length} ${entries.length === 1 ? "file" : "files"}...`
+        );
+        return;
+      }
+      addStagedFiles(entries);
+    },
+    [addStagedFiles, sendFiles]
+  );
+
   const processPersistentInputFiles = useCallback(
     (fileList: FileList | null) => {
       if (!fileList || fileList.length === 0) return;
       if (handledPickerListsRef.current.has(fileList)) return;
       handledPickerListsRef.current.add(fileList);
       activePickerInputRef.current = null;
-
-      const entries = normalizeSelectedFiles(fileList);
-      if (signalingStateRef.current === "connected") {
-        if (instantSendRef.current) {
-          sendFiles(entries);
-          toast.success(
-            `Sending ${entries.length} ${entries.length === 1 ? "file" : "files"}...`
-          );
-        } else {
-          setPendingEntries(entries);
-          setIsSendingModalOpen(true);
-        }
-      } else {
-        addQueuedFiles(entries);
-        toast.success(
-          `Selected ${entries.length} file(s) — sending once connected`
-        );
-      }
+      handleAddFiles(normalizeSelectedFiles(fileList));
     },
-    [addQueuedFiles, sendFiles]
+    [handleAddFiles]
   );
 
-  // Android fallback for persistent gallery/folder pickers so returning after a long selection works even during reconnect
+  // Android fallback for persistent gallery/folder pickers
   useEffect(() => {
     let timerId: number | null = null;
 
@@ -225,35 +215,17 @@ const Home: FC = () => {
         }
 
         if (loadedFiles.length > 0) {
-          addQueuedFiles(normalizeSelectedFiles(loadedFiles));
-          toast.success(
-            `Ready to send ${loadedFiles.length} shared file(s) once connected`
-          );
+          addStagedFiles(normalizeSelectedFiles(loadedFiles));
+          toast.success(`Added ${loadedFiles.length} shared file(s) to send tray`);
         } else if (sharedText) {
-          toast("Shared text copied — connect to send it");
+          setNoteText((prev) => (prev ? `${prev}\n${sharedText}` : sharedText));
+          toast("Added shared text — pick a recipient to send");
         }
       } catch {
         // Ignore share-target read errors
       }
     })();
-  }, [addQueuedFiles, router]);
-
-  // Send or review queued files immediately upon connecting
-  useEffect(() => {
-    if (signalingState !== "connected" || queuedFiles.length === 0) return;
-    const filesToProcess = queuedFiles;
-    const timer = window.setTimeout(() => {
-      clearQueuedFiles();
-      if (instantSendRef.current) {
-        sendFiles(filesToProcess);
-        toast.success(`Sending ${filesToProcess.length} queued file(s)...`);
-      } else {
-        setPendingEntries(filesToProcess);
-        setIsSendingModalOpen(true);
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [clearQueuedFiles, queuedFiles, sendFiles, signalingState]);
+  }, [addStagedFiles, router]);
 
   // Tab title alerts when incoming call or background activity occurs
   useEffect(() => {
@@ -276,6 +248,7 @@ const Home: FC = () => {
 
     document.addEventListener("visibilitychange", updateTitle);
     window.addEventListener("focus", updateTitle);
+
     return () => {
       document.removeEventListener("visibilitychange", updateTitle);
       window.removeEventListener("focus", updateTitle);
@@ -283,31 +256,8 @@ const Home: FC = () => {
     };
   }, [signalingState, timelineFiles.length, messages.length]);
 
-  // Global drag-and-drop and Ctrl+V / Cmd+V screenshot/file/long-text paste (works both pre-connect and connected)
+  // Global drag-and-drop and Ctrl+V / Cmd+V screenshot/file/long-text paste (works right from landing)
   useEffect(() => {
-    if (!isSocketConnected) {
-      dragDepthRef.current = 0;
-      return;
-    }
-
-    const handleIncomingEntries = (entries: SelectedFileEntry[]) => {
-      if (entries.length === 0) return;
-      if (signalingStateRef.current !== "connected") {
-        addQueuedFiles(entries);
-        toast.success(`Queued ${entries.length} file(s) — connect to send`);
-        return;
-      }
-      if (instantSendRef.current) {
-        sendFiles(entries);
-        toast.success(
-          `Sending ${entries.length} ${entries.length === 1 ? "file" : "files"}...`
-        );
-      } else {
-        setPendingEntries(entries);
-        setIsSendingModalOpen(true);
-      }
-    };
-
     const handleDragEnter = (e: DragEvent) => {
       if (!e.dataTransfer?.types?.includes("Files")) return;
       e.preventDefault();
@@ -336,18 +286,17 @@ const Home: FC = () => {
       if (e.defaultPrevented || !e.dataTransfer) return;
       e.preventDefault();
       const entries = await extractFilesFromDataTransfer(e.dataTransfer);
-      handleIncomingEntries(entries);
+      handleAddFiles(entries);
     };
 
     const handlePaste = (e: ClipboardEvent) => {
       const entries = normalizeClipboardFiles(e.clipboardData);
       if (entries.length > 0) {
         e.preventDefault();
-        handleIncomingEntries(entries);
+        handleAddFiles(entries);
         return;
       }
 
-      // If pasting long text outside an input/textarea, offer to send as a .txt file
       const target = e.target as HTMLElement | null;
       const isEditingField =
         target &&
@@ -363,7 +312,7 @@ const Home: FC = () => {
         const txtFile = new File([text], `pasted-note-${stamp}.txt`, {
           type: "text/plain",
         });
-        handleIncomingEntries(normalizeSelectedFiles([txtFile]));
+        handleAddFiles(normalizeSelectedFiles([txtFile]));
       }
     };
 
@@ -383,7 +332,7 @@ const Home: FC = () => {
       window.removeEventListener("drop", handleDropBubble);
       window.removeEventListener("paste", handlePaste);
     };
-  }, [addQueuedFiles, isSocketConnected, sendFiles]);
+  }, [handleAddFiles]);
 
   const downloadableFiles = useMemo(
     () =>
@@ -411,65 +360,57 @@ const Home: FC = () => {
     return Array.from(selectedIds).filter((fid) => valid.has(fid));
   }, [downloadableFiles, selectedIds]);
 
-  const hasActiveTransfers = timelineFiles.some(
-    (f) => f.status === "transferring" || f.status === "paused"
-  );
   const hasFinishedItems = timelineFiles.some(
     (f) => f.status !== "transferring" && f.status !== "paused"
   );
 
-  function handleSelectEntries(entries: SelectedFileEntry[]) {
-    if (!entries.length) return;
-    if (signalingStateRef.current !== "connected") {
-      addQueuedFiles(entries);
-      toast.success(
-        `Queued ${entries.length} ${entries.length === 1 ? "file" : "files"} — sending once connected`
-      );
-      return;
-    }
-    if (instantSend) {
-      sendFiles(entries);
-      toast.success(
-        `Sending ${entries.length} ${entries.length === 1 ? "file" : "files"}...`
-      );
-      return;
-    }
-    setPendingEntries(entries);
-    setIsSendingModalOpen(true);
-  }
+  const hasPayload = stagedFiles.length > 0 || noteText.trim().length > 0;
+  const activePeerCount = useMemo(
+    () =>
+      Object.values(peerActivities).filter((p) => p.phase === "active").length,
+    [peerActivities]
+  );
 
-  function handleRemovePendingEntry(entryId: string) {
-    setPendingEntries((prev) => {
-      const next = prev.filter((item) => item.id !== entryId);
-      if (next.length === 0) setIsSendingModalOpen(false);
-      return next;
+  function handleSendToTargets(targetPeerIds: number[]) {
+    const trimmedNote = noteText.trim();
+    if (stagedFiles.length === 0 && !trimmedNote) {
+      toast("Select files or type a note first");
+      return;
+    }
+
+    sendToPeers(targetPeerIds, {
+      entries: stagedFiles,
+      message: trimmedNote || undefined,
+      clearStagedOnConnect: true,
     });
+    if (!keepStagedAfterSend && trimmedNote) {
+      setNoteText("");
+    }
   }
 
-  function handleConfirmSend() {
-    if (pendingEntries.length > 0) sendFiles(pendingEntries);
-    setIsSendingModalOpen(false);
-    setPendingEntries([]);
-  }
+  function handleSendStaged() {
+    const trimmedNote = noteText.trim();
+    if (stagedFiles.length === 0 && !trimmedNote) return;
 
-  function handleDisconnectClick() {
-    if (hasActiveTransfers) {
-      if (!window.confirm("Transfers are in progress. Disconnect anyway?")) {
-        return;
+    if (stagedFiles.length > 0) {
+      sendFiles(stagedFiles);
+      if (!keepStagedAfterSend) {
+        clearStagedFiles();
       }
     }
-    disconnect();
-  }
-
-  async function handleToggleAlerts() {
-    const next = !soundEnabled;
-    setSoundEnabled(next);
-    if (next) {
-      await requestNotificationPermission();
-      toast.success("Sound & alerts enabled");
-    } else {
-      toast("Sound muted");
+    if (trimmedNote) {
+      sendMessage(trimmedNote);
+      if (!keepStagedAfterSend) {
+        setNoteText("");
+      }
     }
+    toast.success(
+      stagedFiles.length > 0
+        ? `Sending ${stagedFiles.length} staged ${
+            stagedFiles.length === 1 ? "file" : "files"
+          }...`
+        : "Message sent"
+    );
   }
 
   function handleSendTextAsFile(text: string) {
@@ -477,7 +418,7 @@ const Home: FC = () => {
     const txtFile = new File([text], `note-${stamp}.txt`, {
       type: "text/plain",
     });
-    handleSelectEntries(normalizeSelectedFiles([txtFile]));
+    handleAddFiles(normalizeSelectedFiles([txtFile]));
   }
 
   function handleToggleSelect(fileId: string) {
@@ -526,186 +467,115 @@ const Home: FC = () => {
       <CaptureModal
         isOpen={isCaptureOpen}
         onClose={() => setIsCaptureOpen(false)}
-        onCapture={handleSelectEntries}
+        onCapture={handleAddFiles}
       />
     </>
   );
 
-  if (!isSocketConnected) {
-    return (
-      <>
-        {persistentPickers}
-        <ConnectingScreen />
-      </>
-    );
-  }
-  if (signalingState !== "connected") {
-    return (
-      <>
-        {persistentPickers}
-        {isWindowDragging && (
-          <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/40 border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
-            <div className="rounded-lg bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-xl flex items-center gap-3">
-              <UploadCloud className="w-5 h-5" />
-              <span className="text-sm font-medium">
-                Drop files to queue before connecting
-              </span>
-            </div>
-          </div>
-        )}
-        <ConnectScreen
-          onPickFiles={handlePickFiles}
-          onPickFolder={handlePickFolder}
-        />
-      </>
-    );
-  }
-
   const showSelection = downloadableFiles.length > 1;
   const allSelected =
     showSelection && activeSelectedIds.length === downloadableFiles.length;
-  const currentPeerTrusted = isPeerTrusted(peerID);
 
-  function handleToggleTrust() {
-    if (peerID === undefined) return;
-    if (currentPeerTrusted) {
-      untrustPeer(peerID);
-      toast("Removed device from trusted list");
-    } else {
-      trustPeer(peerID, peerNickname || undefined);
-      toast.success("Trusted — future requests will auto-accept");
-    }
-  }
+  const timelinePreviewItems = useMemo<PreviewableItem[]>(
+    () => visibleFiles.map((f) => timelineToPreviewItem(f, canShareFiles)),
+    [canShareFiles, visibleFiles]
+  );
+
+  const stagedPreviewItems = useMemo<PreviewableItem[]>(
+    () =>
+      stagedFiles.map((e) => ({
+        id: e.id,
+        name: e.file.name,
+        mimeType: e.file.type,
+        size: e.file.size,
+        previewUrl: e.previewUrl,
+      })),
+    [stagedFiles]
+  );
+
+  const activePreviewItems =
+    previewState?.source === "staged"
+      ? stagedPreviewItems
+      : timelinePreviewItems;
+  const activePreviewFile = previewState
+    ? activePreviewItems.find((item) => item.id === previewState.id) ?? null
+    : null;
 
   return (
-    <div className="px-4 py-6 sm:px-8 lg:px-20 md:py-10 flex-grow flex flex-col">
+    <div className="px-4 py-5 sm:px-8 lg:px-20 md:py-8 flex-grow flex flex-col">
       {persistentPickers}
-      {signalingState === "connected" && isWindowDragging && (
+
+      {isWindowDragging && (
         <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/40 border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
           <div className="rounded-lg bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-xl flex items-center gap-3">
             <UploadCloud className="w-5 h-5" />
             <span className="text-sm font-medium">
-              Drop files or folders to send to {peerNickname || peerID}
+              {activePeerCount > 0 && instantSend
+                ? "Drop files to send right away"
+                : "Drop files or folders to add to send tray"}
             </span>
           </div>
         </div>
       )}
 
-      <SendFilesModal
-        isOpen={isSendingModalOpen}
-        entries={pendingEntries}
-        peerID={peerID}
-        onRemoveEntry={handleRemovePendingEntry}
-        onClose={() => {
-          setIsSendingModalOpen(false);
-          setPendingEntries([]);
-        }}
-        onConfirmSend={handleConfirmSend}
-      />
-
       <MediaPreviewModal
-        file={previewFile}
-        onClose={() => setPreviewFile(null)}
+        file={activePreviewFile}
+        items={activePreviewItems}
+        onSelectFile={(item) =>
+          setPreviewState((prev) => (prev ? { ...prev, id: item.id } : null))
+        }
+        onClose={() => setPreviewState(null)}
         onSave={saveFile}
+        onShare={shareFile}
       />
 
-      {/* Top Connection Row & Scenic Dropzone */}
-      <div className="flex flex-col w-full md:flex-row md:items-stretch gap-4">
-        <div className="w-full md:w-[300px] md:flex-shrink-0 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 min-h-[2.25rem]">
-            <div className="flex items-center min-w-0">
-              <Link2 className="w-5 h-5 mr-2 flex-shrink-0" />
-              <div className="min-w-0">
-                <p className="font-light leading-tight text-sm">Connected</p>
-                <p className="text-[11px] text-gray-600 dark:text-gray-400 leading-tight truncate tabular-nums">
-                  {connectionStats.mode}
-                  {connectionStats.rttMs !== null
-                    ? ` · ${connectionStats.rttMs} ms`
-                    : ""}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 flex-shrink-0">
-              <button
-                type="button"
-                onClick={handleToggleTrust}
-                title={
-                  currentPeerTrusted
-                    ? "Trusted device (auto-accept enabled) — click to remove"
-                    : "Trust this device to auto-accept future connections"
-                }
-                aria-label={
-                  currentPeerTrusted ? "Remove trusted device" : "Trust device"
-                }
-                className={`rounded-md border p-1.5 transition ${
-                  currentPeerTrusted
-                    ? "border-green-600 bg-green-50 text-green-700 hover:bg-green-100 dark:border-green-500 dark:bg-green-950/60 dark:text-green-400"
-                    : "border-gray-400 bg-white hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700 dark:text-gray-200 text-gray-800"
-                }`}
-              >
-                {currentPeerTrusted ? (
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                ) : (
-                  <Shield className="w-3.5 h-3.5" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleAlerts}
-                title={soundEnabled ? "Mute alerts" : "Enable sound & alerts"}
-                aria-label={soundEnabled ? "Mute alerts" : "Enable sound & alerts"}
-                className="rounded-md border border-gray-400 bg-white hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700 dark:text-gray-200 p-1.5 text-gray-800 transition"
-              >
-                {soundEnabled ? (
-                  <Bell className="w-3.5 h-3.5" />
-                ) : (
-                  <BellOff className="w-3.5 h-3.5 text-gray-500" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleDisconnectClick}
-                title="Disconnect"
-                className="inline-flex items-center gap-1 rounded-md border border-gray-400 bg-white hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700 dark:text-gray-200 px-2.5 py-1 text-xs text-gray-800 transition whitespace-nowrap"
-              >
-                <PhoneOff className="w-3.5 h-3.5" />
-                Disconnect
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 w-full mt-3">
-            <div className="bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white flex flex-col rounded-md px-3.5 py-2.5 min-w-0">
-              <span className="text-xs text-gray-300 dark:text-gray-400 truncate">Your ID</span>
-              <span className="text-xl sm:text-2xl font-light tabular-nums tracking-tight">
-                {id}
-              </span>
-            </div>
-            <div className="bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white flex flex-col items-end rounded-md px-3.5 py-2.5 min-w-0">
-              <span className="text-xs text-gray-300 dark:text-gray-400 truncate max-w-full">
-                {peerNickname ? peerNickname : "Peer ID"}
-              </span>
-              <span className="text-xl sm:text-2xl font-light tabular-nums tracking-tight">
-                {peerID}
-              </span>
-            </div>
-          </div>
-        </div>
-
+      {/* Unified Step 1: Select / Drop / Paste / Capture First */}
+      <div className="w-full flex">
         <FileInput
           onPickFiles={handlePickFiles}
           onPickFolder={handlePickFolder}
-          onSelect={handleSelectEntries}
+          onSelect={handleAddFiles}
           onPasteText={(text) => {
-            sendMessage(text);
-            toast.success("Sent clipboard text");
+            if (activePeerCount > 0) {
+              sendMessage(text);
+              toast.success("Sent clipboard text");
+            } else {
+              setNoteText((prev) => (prev ? `${prev}\n${text}` : text));
+              toast.success("Added clipboard text — tap a device to send");
+            }
           }}
           onOpenCapture={() => setIsCaptureOpen(true)}
         />
       </div>
 
-      {/* Files List Card */}
-      <div className="mt-4 md:mt-5 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg flex-1 flex flex-col overflow-hidden">
+      <StagedFilesTray
+        stagedFiles={stagedFiles}
+        noteText={noteText}
+        onChangeNoteText={setNoteText}
+        isBusy={false}
+        isConnected={activePeerCount > 0}
+        peerLabel={
+          activePeerCount > 1 ? `${activePeerCount} devices` : undefined
+        }
+        keepAfterSend={keepStagedAfterSend}
+        onToggleKeepAfterSend={setKeepStagedAfterSend}
+        onRemove={removeStagedFile}
+        onClear={clearStagedFiles}
+        onSend={handleSendStaged}
+        onPreviewStaged={(entry) =>
+          setPreviewState({ source: "staged", id: entry.id })
+        }
+      />
+
+      {/* Visual Network Topology (always visible — handles single & multi-device sends) */}
+      <ConnectScreen
+        hasPayload={hasPayload}
+        onSendToPeers={handleSendToTargets}
+      />
+
+      {/* Files List Card — visible during transfers and kept afterward until cleared */}
+      {(timelineFiles.length > 0 || activePeerCount > 0) && (
+        <div className="mt-4 md:mt-5 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg flex-1 flex flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-gray-800 dark:bg-gray-950 dark:border-b dark:border-gray-700 text-white">
           <div className="flex items-center min-w-0">
             <Folder className="mr-2 w-4 h-4 text-white flex-shrink-0" />
@@ -902,22 +772,29 @@ const Home: FC = () => {
                   onShare={shareFile}
                   onStopReceiving={stopReceivingFile}
                   onStopSending={stopSendingFile}
-                  onPreview={setPreviewFile}
+                  onPreview={(f) =>
+                    setPreviewState({ source: "timeline", id: f.id })
+                  }
                 />
               ))}
             </div>
           )}
         </div>
-      </div>
+        </div>
+      )}
 
       {/* P2P Message / Link Bar */}
-      <PeerMessagesPanel
-        messages={messages}
-        autoCopy={autoCopyMessages}
-        onToggleAutoCopy={setAutoCopyMessages}
-        onSendMessage={sendMessage}
-        onSendTextAsFile={handleSendTextAsFile}
-      />
+      {(messages.length > 0 || activePeerCount > 0) && (
+        <PeerMessagesPanel
+          messages={messages}
+          canSend={activePeerCount > 0}
+          autoCopy={autoCopyMessages}
+          onToggleAutoCopy={setAutoCopyMessages}
+          onSendMessage={sendMessage}
+          onSendTextAsFile={handleSendTextAsFile}
+          onClear={clearMessages}
+        />
+      )}
     </div>
   );
 };

@@ -64,31 +64,6 @@ export function sanitizeRelativePath(rawPath: string, fallbackName: string): str
   return normalized || fallbackName || "file";
 }
 
-/**
- * Extracts a 6-digit peer ID from either a raw code ("123456") or an invite URL ("https://.../?peer=123456").
- */
-export function parsePeerIdFromInput(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  if (/^\d{6}$/.test(trimmed)) {
-    return Number(trimmed);
-  }
-
-  try {
-    const url = new URL(trimmed);
-    const peerParam = url.searchParams.get("peer");
-    if (peerParam && /^\d{6}$/.test(peerParam.trim())) {
-      return Number(peerParam.trim());
-    }
-  } catch {
-    const match = trimmed.match(/[?&]peer=(\d{6})\b/);
-    if (match) return Number(match[1]);
-  }
-
-  return null;
-}
-
 export function normalizeSelectedFiles(files: FileList | File[]): SelectedFileEntry[] {
   return Array.from(files).map((file) => {
     const rel =

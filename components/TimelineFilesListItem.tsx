@@ -52,26 +52,33 @@ const TimelineFilesListItem: FC<Props> = ({
     showSelect && !isUp && file.status === "completed" && !file.savedToDisk;
 
   const statusText = () => {
-    if (file.status === "cancelled") return "Cancelled";
-    if (file.status === "error") return "Interrupted";
+    const peerSuffix = file.peerName
+      ? ` ${isUp ? "to" : "from"} ${file.peerName}`
+      : "";
+    if (file.status === "cancelled") return `Cancelled${peerSuffix}`;
+    if (file.status === "error") return `Interrupted${peerSuffix}`;
     if (file.status === "paused") {
       return file.pausedBy === "peer"
-        ? `Paused by peer (${roundedProgress}%)`
-        : `Paused (${roundedProgress}%)`;
+        ? `Paused by peer (${roundedProgress}%)${peerSuffix}`
+        : `Paused (${roundedProgress}%)${peerSuffix}`;
     }
     if (file.status === "transferring") {
       const speed = file.speedBps > 0 ? ` · ${formatSpeed(file.speedBps)}` : "";
       const eta = file.etaSeconds ? ` · ${formatEta(file.etaSeconds)}` : "";
-      return `${roundedProgress}% ${transportStatus}${speed}${eta}`;
+      return `${roundedProgress}% ${
+        isUp ? "Sending" : "Receiving"
+      }${peerSuffix}${speed}${eta}`;
     }
-    return file.savedToDisk ? "Saved to folder" : transportStatus;
+    return file.savedToDisk
+      ? `Saved to folder${peerSuffix}`
+      : `${transportStatus}${peerSuffix}`;
   };
 
   const isActiveProgress =
     file.status === "transferring" || file.status === "paused";
 
   return (
-    <div className="w-full border border-gray-300 dark:border-gray-700 shadow-sm rounded-lg bg-slate-100 dark:bg-gray-800 mb-2.5 overflow-hidden">
+    <div className="animate-fade-slide-up w-full border border-gray-300 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow rounded-lg bg-slate-100 dark:bg-gray-800 mb-2.5 overflow-hidden">
       <div className="flex justify-between items-center gap-3 p-3.5 border-b border-gray-200 dark:border-gray-700">
         {isSelectable && (
           <input
@@ -79,7 +86,7 @@ const TimelineFilesListItem: FC<Props> = ({
             checked={isSelected}
             onChange={() => onToggleSelect(file.id)}
             aria-label={`Select ${file.name}`}
-            className="rounded accent-blue-800 dark:accent-blue-500 cursor-pointer flex-shrink-0"
+            className="rounded accent-blue-800 dark:accent-blue-500 cursor-pointer flex-shrink-0 w-4 h-4"
           />
         )}
 
@@ -87,8 +94,9 @@ const TimelineFilesListItem: FC<Props> = ({
           <button
             type="button"
             onClick={() => onPreview(file)}
-            title="Preview image"
-            className="w-9 h-9 rounded-md overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0 bg-black hover:opacity-85 transition"
+            title={`Preview ${file.name}`}
+            aria-label={`Preview ${file.name}`}
+            className="w-10 h-10 rounded-md overflow-hidden border border-gray-300 dark:border-gray-600 flex-shrink-0 bg-black hover:opacity-90 hover:scale-105 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -97,18 +105,39 @@ const TimelineFilesListItem: FC<Props> = ({
               className="w-full h-full object-cover"
             />
           </button>
+        ) : canPreview ? (
+          <button
+            type="button"
+            onClick={() => onPreview(file)}
+            title={`Preview ${file.name}`}
+            aria-label={`Preview ${file.name}`}
+            className="rounded-md p-1 -m-1 hover:bg-gray-200 dark:hover:bg-gray-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 flex-shrink-0"
+          >
+            <FileTypeIcon mimeType={file.mimeType} filename={file.name} />
+          </button>
         ) : (
           <FileTypeIcon mimeType={file.mimeType} filename={file.name} />
         )}
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 min-w-0">
-            <p
-              title={file.relativePath}
-              className="text-sm truncate text-gray-900 dark:text-gray-100"
-            >
-              {file.name}
-            </p>
+            {canPreview ? (
+              <button
+                type="button"
+                onClick={() => onPreview(file)}
+                title={file.relativePath}
+                className="text-sm truncate text-left text-gray-900 dark:text-gray-100 hover:text-blue-800 dark:hover:text-blue-400 hover:underline transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+              >
+                {file.name}
+              </button>
+            ) : (
+              <p
+                title={file.relativePath}
+                className="text-sm truncate text-gray-900 dark:text-gray-100"
+              >
+                {file.name}
+              </p>
+            )}
             {file.status === "completed" && file.integrity === "verified" && (
               <span
                 title="SHA-256 verified"
@@ -172,7 +201,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 onClick={() => onPause(file.id)}
                 aria-label={`Pause ${file.name}`}
                 title="Pause"
-                className="text-gray-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-400 transition"
+                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Pause className="w-4 h-4" />
               </button>
@@ -183,7 +212,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 }
                 aria-label={`Cancel ${file.name}`}
                 title="Cancel"
-                className="text-gray-700 dark:text-gray-300 hover:text-red-700 dark:hover:text-red-400 transition"
+                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-red-700 dark:hover:text-red-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 <XCircle className="w-4 h-4" />
               </button>
@@ -197,7 +226,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 onClick={() => onResume(file.id)}
                 aria-label={`Resume ${file.name}`}
                 title="Resume"
-                className="text-gray-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-400 transition"
+                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Play className="w-4 h-4" />
               </button>
@@ -208,7 +237,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 }
                 aria-label={`Cancel ${file.name}`}
                 title="Cancel"
-                className="text-gray-700 dark:text-gray-300 hover:text-red-700 dark:hover:text-red-400 transition"
+                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-red-700 dark:hover:text-red-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 <XCircle className="w-4 h-4" />
               </button>
@@ -221,7 +250,7 @@ const TimelineFilesListItem: FC<Props> = ({
               onClick={() => onPreview(file)}
               aria-label={`Preview ${file.name}`}
               title="Preview"
-              className="text-gray-700 dark:text-gray-300 hover:text-blue-800 dark:hover:text-blue-400 transition"
+              className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Eye className="w-4 h-4" />
             </button>
@@ -235,7 +264,7 @@ const TimelineFilesListItem: FC<Props> = ({
                   onClick={() => onShare(file.id)}
                   aria-label={`Share ${file.name}`}
                   title="Share"
-                  className="text-gray-800 dark:text-gray-200 hover:text-blue-800 dark:hover:text-blue-400 transition"
+                  className="p-1.5 rounded-md text-gray-800 dark:text-gray-200 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   <Share2 className="w-4 h-4" />
                 </button>
@@ -247,7 +276,7 @@ const TimelineFilesListItem: FC<Props> = ({
                   onClick={() => onSave(file.id)}
                   aria-label={`Download ${file.name}`}
                   title="Save file"
-                  className="text-gray-800 dark:text-gray-200 hover:text-blue-800 dark:hover:text-blue-400 transition"
+                  className="p-1.5 rounded-md text-gray-800 dark:text-gray-200 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   <Download className="w-4 h-4" />
                 </button>

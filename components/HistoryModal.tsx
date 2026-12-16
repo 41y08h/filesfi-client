@@ -13,6 +13,7 @@ import formatFileSize from "../utils/formatFileSize";
 interface Props {
   isOpen: boolean;
   entries: SessionHistoryEntry[];
+  onlinePeerIds?: Set<number>;
   onClose: () => void;
   onClear: () => void;
   onReconnect: (peerId: number) => void;
@@ -21,6 +22,7 @@ interface Props {
 const HistoryModal: FC<Props> = ({
   isOpen,
   entries,
+  onlinePeerIds,
   onClose,
   onClear,
   onReconnect,
@@ -87,42 +89,49 @@ const HistoryModal: FC<Props> = ({
                   </p>
                 ) : (
                   <ul className="mt-3 max-h-80 overflow-y-auto space-y-2">
-                    {entries.map((item, index) => (
-                      <li
-                        key={item.id}
-                        className="rounded-lg border border-gray-300 dark:border-gray-700 bg-slate-100 dark:bg-gray-800 p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-sm text-gray-900 dark:text-gray-100">
-                            {item.peerNickname
-                              ? `${item.peerNickname} (${item.peerId})`
-                              : `Peer ${item.peerId}`}
-                          </span>
-                          <button
-                            type="button"
-                            autoFocus={index === 0}
-                            data-autofocus={index === 0 ? true : undefined}
-                            onClick={() => {
-                              onClose();
-                              onReconnect(item.peerId);
-                            }}
-                            className="text-blue-800 dark:text-blue-400 hover:underline font-medium rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                          >
-                            Connect
-                          </button>
-                        </div>
-                        <p className="mt-1 text-gray-600 dark:text-gray-400">
-                          {new Date(item.endedAt).toLocaleString()} ·{" "}
-                          {item.filesSent} sent, {item.filesReceived} received (
-                          {formatFileSize(item.totalBytes)})
-                        </p>
-                        {item.fileNames.length > 0 && (
-                          <p className="mt-1 text-gray-500 dark:text-gray-400 truncate">
-                            {item.fileNames.join(", ")}
+                    {entries.map((item, index) => {
+                      const isOnline = onlinePeerIds?.has(item.peerId) ?? false;
+                      return (
+                        <li
+                          key={item.id}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 bg-slate-100 dark:bg-gray-800 p-3 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-sm text-gray-900 dark:text-gray-100">
+                              {item.peerNickname || "Device"}
+                            </span>
+                            {isOnline ? (
+                              <button
+                                type="button"
+                                autoFocus={index === 0}
+                                data-autofocus={index === 0 ? true : undefined}
+                                onClick={() => {
+                                  onClose();
+                                  onReconnect(item.peerId);
+                                }}
+                                className="text-blue-800 dark:text-blue-400 hover:underline font-medium rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                              >
+                                Send
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-gray-500 dark:text-gray-400">
+                                Offline
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-gray-600 dark:text-gray-400">
+                            {new Date(item.endedAt).toLocaleString()} ·{" "}
+                            {item.filesSent} sent, {item.filesReceived} received (
+                            {formatFileSize(item.totalBytes)})
                           </p>
-                        )}
-                      </li>
-                    ))}
+                          {item.fileNames.length > 0 && (
+                            <p className="mt-1 text-gray-500 dark:text-gray-400 truncate">
+                              {item.fileNames.join(", ")}
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </DialogPanel>

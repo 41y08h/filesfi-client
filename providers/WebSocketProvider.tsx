@@ -13,6 +13,7 @@ import { NearbyPeer } from "../interfaces/call";
 import useEventSubscription from "../hooks/useEventSubscription";
 import socket, { API_HOST, isApiHostConfigured } from "../RTCs/socket";
 import { getDeviceLabel } from "../utils/fileUtils";
+import nicknameFromId from "../utils/nicknameFromId";
 
 export type SocketStatus =
   | "unconfigured"
@@ -22,6 +23,7 @@ export type SocketStatus =
 
 interface WebSocketContextValue {
   id: number | null;
+  assignedNickname: string;
   isSocketConnected: boolean;
   socketStatus: SocketStatus;
   errorMessage: string | null;
@@ -37,7 +39,7 @@ interface BroadcastPayload {
   type: "presence" | "ping" | "leave";
   peer?: {
     id: number;
-    nickname?: string;
+    nickname: string;
     deviceLabel?: string;
   };
   id?: number;
@@ -57,6 +59,7 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
   children,
 }) => {
   const [id, setId] = useState<number | null>(null);
+  const [assignedNickname, setAssignedNickname] = useState("");
   const [isSocketConnected, setIsSocketConnected] = useState(false);
   const [socketStatus, setSocketStatus] = useState<SocketStatus>(
     isApiHostConfigured ? "connecting" : "unconfigured"
@@ -70,6 +73,7 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
   const [tabPeers, setTabPeers] = useState<NearbyPeer[]>([]);
 
   const nicknameRef = useRef("");
+  const assignedNicknameRef = useRef("");
   const idRef = useRef<number | null>(null);
   const lastAssignedIdRef = useRef<number | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
@@ -79,8 +83,10 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
 
   const emitServerAnnounce = useCallback((nickname: string) => {
     if (!socket.connected) return;
+    const effective =
+      nickname.trim().slice(0, 32) || assignedNicknameRef.current;
     socket.emit("nearby/announce", {
-      nickname: nickname.trim().slice(0, 32),
+      nickname: effective,
       deviceLabel: getDeviceLabel(),
     });
   }, []);
@@ -91,6 +97,11 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
       const currentId = idRef.current;
       if (!channel || currentId === null) return;
 
+      const effectiveNick =
+        nicknameRef.current.trim() ||
+        assignedNicknameRef.current ||
+        nicknameFromId(currentId);
+
       const msg: BroadcastPayload =
         type === "leave"
           ? { type: "leave", id: currentId }
@@ -98,7 +109,7 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
               type,
               peer: {
                 id: currentId,
-                nickname: nicknameRef.current.trim() || undefined,
+                nickname: effectiveNick,
                 deviceLabel: getDeviceLabel(),
               },
             };
@@ -122,17 +133,34 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
 
   const emitJoin = useCallback(() => {
     let preferredId = lastAssignedIdRef.current;
-    if (!preferredId && typeof window !== "undefined") {
+    let savedNickname = nicknameRef.current.trim();
+    if (typeof window !== "undefined") {
       try {
-        const stored = Number(window.sessionStorage.getItem("filesfi-session-id"));
-        if (Number.isInteger(stored) && stored >= 100000 && stored <= 999999) {
-          preferredId = stored;
+        if (!preferredId) {
+          const stored = Number(
+            window.sessionStorage.getItem("filesfi-session-id")
+          );
+          if (
+            Number.isInteger(stored) &&
+            stored >= 100000 &&
+            stored <= 999999
+          ) {
+            preferredId = stored;
+          }
+        }
+        if (!savedNickname) {
+          savedNickname = (
+            window.localStorage.getItem("filesfi-nickname") || ""
+          ).trim();
         }
       } catch {
         // Ignore storage errors
       }
     }
-    socket.emit("join", preferredId ? { preferredId } : undefined);
+    socket.emit("join", {
+      preferredId: preferredId ?? undefined,
+      nickname: savedNickname || undefined,
+    });
   }, []);
 
   useEventSubscription("connect", () => {
@@ -140,23 +168,39 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     emitJoin();
   });
 
-  useEventSubscription("join/callback", (assignedId: number) => {
-    idRef.current = assignedId;
-    lastAssignedIdRef.current = assignedId;
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem("filesfi-session-id", String(assignedId));
-      } catch {
-        // Ignore storage errors
+  useEventSubscription(
+    "join/callback",
+    (payload: number | { id: number; nickname?: string }) => {
+      const assignedId = typeof payload === "number" ? payload : payload?.id;
+      const autoNick =
+        typeof payload === "object" && typeof payload?.nickname === "string"
+          ? payload.nickname.trim()
+          : "";
+      if (!Number.isInteger(assignedId)) return;
+
+      idRef.current = assignedId;
+      lastAssignedIdRef.current = assignedId;
+      const effectiveAutoNick = autoNick || nicknameFromId(assignedId);
+      assignedNicknameRef.current = effectiveAutoNick;
+      setAssignedNickname(effectiveAutoNick);
+      if (typeof window !== "undefined") {
+        try {
+          window.sessionStorage.setItem(
+            "filesfi-session-id",
+            String(assignedId)
+          );
+        } catch {
+          // Ignore storage errors
+        }
       }
+      setId(assignedId);
+      setIsSocketConnected(true);
+      setSocketStatus("connected");
+      setErrorMessage(null);
+      emitServerAnnounce(nicknameRef.current || effectiveAutoNick);
+      broadcastTabPresence("ping");
     }
-    setId(assignedId);
-    setIsSocketConnected(true);
-    setSocketStatus("connected");
-    setErrorMessage(null);
-    emitServerAnnounce(nicknameRef.current);
-    broadcastTabPresence("ping");
-  });
+  );
 
   useEventSubscription<[peers: NearbyPeer[]]>(
     "nearby/peers",
@@ -172,8 +216,9 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
         ) {
           cleaned.push({
             id: p.id,
-            nickname: p.nickname,
+            nickname: (p.nickname || "").trim() || nicknameFromId(p.id),
             deviceLabel: p.deviceLabel,
+            sameNetwork: Boolean(p.sameNetwork),
             source: "network",
           });
         }
@@ -286,8 +331,9 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
         if (idRef.current !== null && data.peer.id === idRef.current) return;
         seenMap.set(data.peer.id, {
           id: data.peer.id,
-          nickname: data.peer.nickname,
+          nickname: (data.peer.nickname || "").trim() || nicknameFromId(data.peer.id),
           deviceLabel: data.peer.deviceLabel,
+          sameNetwork: true,
           source: "tab",
           seenAt: Date.now(),
         });
@@ -332,12 +378,18 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
       const existing = merged.get(p.id);
       merged.set(p.id, {
         id: p.id,
-        nickname: p.nickname || existing?.nickname,
+        nickname: p.nickname || existing?.nickname || nicknameFromId(p.id),
         deviceLabel: p.deviceLabel || existing?.deviceLabel,
+        sameNetwork: true,
         source: existing ? existing.source : "tab",
       });
     }
-    return Array.from(merged.values());
+    return Array.from(merged.values()).sort((a, b) => {
+      const aLocal = a.sameNetwork || a.source === "tab" ? 0 : 1;
+      const bLocal = b.sameNetwork || b.source === "tab" ? 0 : 1;
+      if (aLocal !== bLocal) return aLocal - bLocal;
+      return a.nickname.localeCompare(b.nickname);
+    });
   }, [id, networkPeers, tabPeers]);
 
   const retryConnection = useCallback(() => {
@@ -345,14 +397,15 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     setErrorMessage(null);
     setSocketStatus("connecting");
     if (socket.connected) {
-      socket.emit("join");
+      emitJoin();
     } else {
       socket.connect();
     }
-  }, []);
+  }, [emitJoin]);
 
   const value: WebSocketContextValue = {
     id,
+    assignedNickname,
     isSocketConnected,
     socketStatus,
     errorMessage,

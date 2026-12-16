@@ -6,6 +6,7 @@ import {
   FileText,
   MessageSquare,
   Send,
+  Trash2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { PeerMessage } from "../interfaces/call";
@@ -13,10 +14,12 @@ import { copyText } from "../utils/fileUtils";
 
 interface Props {
   messages: PeerMessage[];
+  canSend?: boolean;
   autoCopy: boolean;
   onToggleAutoCopy: (enabled: boolean) => void;
   onSendMessage: (text: string) => void;
   onSendTextAsFile: (text: string) => void;
+  onClear?: () => void;
 }
 
 function renderMessageWithLinks(text: string) {
@@ -40,10 +43,12 @@ function renderMessageWithLinks(text: string) {
 
 const PeerMessagesPanel: FC<Props> = ({
   messages,
+  canSend = true,
   autoCopy,
   onToggleAutoCopy,
   onSendMessage,
   onSendTextAsFile,
+  onClear,
 }) => {
   const [draft, setDraft] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -106,19 +111,35 @@ const PeerMessagesPanel: FC<Props> = ({
           </span>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-xs text-gray-200 hover:text-white cursor-pointer select-none whitespace-nowrap">
-          <input
-            type="checkbox"
-            checked={autoCopy}
-            onChange={(e) => onToggleAutoCopy(e.target.checked)}
-            className="rounded accent-blue-600 cursor-pointer"
-          />
-          <span>Auto-copy</span>
-        </label>
+        <div className="flex items-center gap-3">
+          <label className="inline-flex items-center gap-1.5 text-xs text-gray-200 hover:text-white cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={autoCopy}
+              onChange={(e) => onToggleAutoCopy(e.target.checked)}
+              className="rounded accent-blue-600 cursor-pointer"
+            />
+            <span>Auto-copy</span>
+          </label>
+          {onClear && messages.length > 0 && (
+            <button
+              type="button"
+              onClick={onClear}
+              className="text-xs inline-flex items-center text-gray-300 hover:text-white transition whitespace-nowrap"
+            >
+              <Trash2 className="mr-1 w-3 h-3" />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {messages.length > 0 && (
-        <div className="max-h-52 overflow-y-auto p-3 space-y-2 border-b border-gray-300 dark:border-gray-700">
+        <div
+          className={`max-h-52 overflow-y-auto p-3 space-y-2 ${
+            canSend ? "border-b border-gray-300 dark:border-gray-700" : ""
+          }`}
+        >
           {messages.map((msg) => {
             const isUp = msg.direction === "up";
             return (
@@ -156,48 +177,50 @@ const PeerMessagesPanel: FC<Props> = ({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex items-center gap-2 p-2.5">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Send a message or link..."
-          aria-label="Send a message or link"
-          className="flex-1 min-w-0 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 rounded-lg px-3 py-1.5 text-sm outline-2 outline-blue-800 dark:outline-blue-500"
-        />
+      {canSend && (
+        <form onSubmit={handleSubmit} className="flex items-center gap-2 p-2.5">
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Send a message or link..."
+            aria-label="Send a message or link"
+            className="flex-1 min-w-0 bg-white dark:bg-gray-950 border border-gray-300 dark:border-gray-700 text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 rounded-lg px-3 py-1.5 text-sm outline-2 outline-blue-800 dark:outline-blue-500"
+          />
 
-        <button
-          type="button"
-          onClick={handlePasteAndSend}
-          title="Paste clipboard & send"
-          className="inline-flex items-center gap-1 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-200 px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap flex-shrink-0"
-        >
-          <ClipboardPaste className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Paste & Send</span>
-        </button>
-
-        {isLongDraft && (
           <button
             type="button"
-            onClick={handleSendAsTxt}
-            title="Send text as a .txt file"
-            className="inline-flex items-center gap-1 bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 dark:hover:bg-gray-600 text-white px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap flex-shrink-0"
+            onClick={handlePasteAndSend}
+            title="Paste clipboard & send"
+            className="inline-flex items-center gap-1 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-200 px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap flex-shrink-0"
           >
-            <FileText className="w-3.5 h-3.5" />
-            <span>As .txt</span>
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Paste & Send</span>
           </button>
-        )}
 
-        <button
-          type="submit"
-          disabled={!draft.trim()}
-          aria-label="Send message"
-          className="inline-flex items-center gap-1.5 bg-blue-800 hover:bg-blue-900 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-45 text-white px-3.5 py-1.5 rounded-lg text-sm font-light transition whitespace-nowrap flex-shrink-0"
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>Send</span>
-        </button>
-      </form>
+          {isLongDraft && (
+            <button
+              type="button"
+              onClick={handleSendAsTxt}
+              title="Send text as a .txt file"
+              className="inline-flex items-center gap-1 bg-gray-900 dark:bg-gray-700 hover:bg-gray-800 dark:hover:bg-gray-600 text-white px-2.5 py-1.5 rounded-lg text-xs transition whitespace-nowrap flex-shrink-0"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>As .txt</span>
+            </button>
+          )}
+
+          <button
+            type="submit"
+            disabled={!draft.trim()}
+            aria-label="Send message"
+            className="inline-flex items-center gap-1.5 bg-blue-800 hover:bg-blue-900 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-45 text-white px-3.5 py-1.5 rounded-lg text-sm font-light transition whitespace-nowrap flex-shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Send</span>
+          </button>
+        </form>
+      )}
     </div>
   );
 };

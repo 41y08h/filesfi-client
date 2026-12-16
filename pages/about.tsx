@@ -25,12 +25,10 @@ export default function About() {
           <div className="text-sm font-light">
             <p className="mt-2">
               This project was made to share files directly from one device to
-              another through the use of WebRTC technology. It generates a
-              6-digit unique ID for every connected device. The user can share
-              the ID, invite link, or QR code with another user to connect with
-              them. Once the connection is established, users can exchange
-              files, folders, and quick messages directly without server file
-              storage.
+              another through the use of WebRTC technology. Every online device
+              automatically receives a friendly public nickname so you can
+              select files or notes first and tap any discovered device to send
+              straight over WebRTC without server file storage.
             </p>
             <p className="mt-4">
               This is an OSS (Open Source Software) and its entire codebase can

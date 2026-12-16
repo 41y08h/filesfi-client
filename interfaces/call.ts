@@ -4,14 +4,29 @@ export type SignalingState = "idle" | "connecting" | "incoming" | "connected";
 
 export interface ICallData {
   callerId: number;
-  reconnectFromId?: number;
+  callerNickname?: string;
+  fileCount?: number;
+  totalBytes?: number;
   signal: SignalData;
 }
 
 export interface ICallInitData {
   peerId: number;
-  reconnectFromId?: number;
+  callerNickname?: string;
+  fileCount?: number;
+  totalBytes?: number;
   signal: SignalData;
+}
+
+export interface ICallAnsweredPayload {
+  responderId?: number;
+  signal: SignalData;
+}
+
+export interface PeerActivity {
+  peerId: number;
+  nickname: string;
+  phase: "connecting" | "active";
 }
 
 export type TransferDirection = "up" | "down";
@@ -41,6 +56,8 @@ export interface TimelineFile {
   integrity?: IntegrityStatus;
   savedToDisk?: boolean;
   previewUrl?: string;
+  peerId?: number;
+  peerName?: string;
 }
 
 export interface PeerMessage {
@@ -48,12 +65,14 @@ export interface PeerMessage {
   text: string;
   direction: TransferDirection;
   timestamp: number;
+  peerName?: string;
 }
 
 export interface SelectedFileEntry {
   id: string;
   file: File;
   relativePath: string;
+  previewUrl?: string;
 }
 
 export interface LastPeerInfo {
@@ -88,8 +107,9 @@ export interface SessionHistoryEntry {
 
 export interface NearbyPeer {
   id: number;
-  nickname?: string;
+  nickname: string;
   deviceLabel?: string;
+  sameNetwork?: boolean;
   source?: "network" | "tab";
 }
 

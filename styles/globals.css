@@ -13,3 +13,100 @@ html.dark {
   background-color: #0b0f17;
   color: #f3f4f6;
 }
+
+@keyframes filesfiFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes filesfiSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes filesfiSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes filesfiRadarPulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes filesfiDashFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes filesfiNodeFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@layer utilities {
+  .animate-fade-slide-up {
+    animation: filesfiFadeSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-slide-next {
+    animation: filesfiSlideFromRight 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-slide-prev {
+    animation: filesfiSlideFromLeft 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-radar-pulse {
+    animation: filesfiRadarPulse 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .animate-dash-flow {
+    animation: filesfiDashFlow 1.2s linear infinite;
+  }
+
+  .animate-node-float {
+    animation: filesfiNodeFloat 4.2s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-slide-up,
+  .animate-slide-next,
+  .animate-slide-prev,
+  .animate-radar-pulse,
+  .animate-dash-flow,
+  .animate-node-float {
+    animation: none !important;
+  }
+}

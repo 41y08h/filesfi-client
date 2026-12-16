@@ -8,17 +8,23 @@ import {
 } from "@headlessui/react";
 import { ShieldCheck, UserPlus } from "lucide-react";
 import { useWebRTC } from "../providers/WebRTCProvider";
+import formatFileSize from "../utils/formatFileSize";
 
 const IncomingCallModal: FC = () => {
   const {
     signalingState,
-    incomingCallerId,
+    incomingCallMeta,
+    incomingQueueCount,
     acceptIncomingCall,
     acceptAndTrustIncomingCall,
     rejectIncomingCall,
   } = useWebRTC();
 
-  const isOpen = signalingState === "incoming" && incomingCallerId !== undefined;
+  const isOpen = signalingState === "incoming" && incomingCallMeta !== null;
+  const senderLabel = incomingCallMeta?.callerNickname || "Another device";
+  const hasCount =
+    typeof incomingCallMeta?.fileCount === "number" &&
+    incomingCallMeta.fileCount > 0;
 
   return (
     <Transition appear show={isOpen} as={Fragment}>
@@ -57,12 +63,32 @@ const IncomingCallModal: FC = () => {
                 </div>
 
                 <DialogTitle className="font-bold text-base text-gray-900 dark:text-gray-100">
-                  Incoming Connection
+                  Incoming Transfer
+                  {incomingQueueCount > 1 && (
+                    <span className="ml-1.5 text-xs font-normal text-blue-800 dark:text-blue-400">
+                      (1 of {incomingQueueCount})
+                    </span>
+                  )}
                 </DialogTitle>
 
                 <p className="mt-1.5 text-sm text-gray-700 dark:text-gray-300">
-                  Device <span className="font-semibold">{incomingCallerId}</span>{" "}
-                  wants to connect and share files with you.
+                  <span className="font-semibold">{senderLabel}</span> wants to
+                  send{" "}
+                  {hasCount ? (
+                    <>
+                      <span className="font-semibold">
+                        {incomingCallMeta?.fileCount}{" "}
+                        {incomingCallMeta?.fileCount === 1 ? "file" : "files"}
+                      </span>
+                      {typeof incomingCallMeta?.totalBytes === "number" &&
+                      incomingCallMeta.totalBytes > 0
+                        ? ` (${formatFileSize(incomingCallMeta.totalBytes)})`
+                        : ""}
+                    </>
+                  ) : (
+                    "files or a message"
+                  )}{" "}
+                  to you.
                 </p>
 
                 <div className="flex items-center justify-between mt-5">
