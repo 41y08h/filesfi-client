@@ -71,6 +71,7 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
 
   const nicknameRef = useRef("");
   const idRef = useRef<number | null>(null);
+  const lastAssignedIdRef = useRef<number | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const tabSeenRef = useRef<Map<number, NearbyPeer & { seenAt: number }>>(
     new Map()
@@ -119,13 +120,36 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     [broadcastTabPresence, emitServerAnnounce]
   );
 
+  const emitJoin = useCallback(() => {
+    let preferredId = lastAssignedIdRef.current;
+    if (!preferredId && typeof window !== "undefined") {
+      try {
+        const stored = Number(window.sessionStorage.getItem("filesfi-session-id"));
+        if (Number.isInteger(stored) && stored >= 100000 && stored <= 999999) {
+          preferredId = stored;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    socket.emit("join", preferredId ? { preferredId } : undefined);
+  }, []);
+
   useEventSubscription("connect", () => {
     setErrorMessage(null);
-    socket.emit("join");
+    emitJoin();
   });
 
   useEventSubscription("join/callback", (assignedId: number) => {
     idRef.current = assignedId;
+    lastAssignedIdRef.current = assignedId;
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem("filesfi-session-id", String(assignedId));
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setId(assignedId);
     setIsSocketConnected(true);
     setSocketStatus("connected");
@@ -184,15 +208,26 @@ export const WebSocketProvider: FC<{ children: ReactNode }> = ({
     if (!isApiHostConfigured) return;
 
     if (socket.connected) {
-      socket.emit("join");
+      emitJoin();
     } else {
       socket.connect();
     }
 
+    // Wake sleeping mobile connections immediately on returning from Gallery/Camera
+    const wakeSocket = () => {
+      if (!document.hidden && !socket.connected) {
+        socket.connect();
+      }
+    };
+    document.addEventListener("visibilitychange", wakeSocket);
+    window.addEventListener("focus", wakeSocket);
+
     return () => {
+      document.removeEventListener("visibilitychange", wakeSocket);
+      window.removeEventListener("focus", wakeSocket);
       socket.disconnect();
     };
-  }, []);
+  }, [emitJoin]);
 
   // Same-browser tab discovery via BroadcastChannel + pruning
   useEffect(() => {

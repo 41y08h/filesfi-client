@@ -4,11 +4,13 @@ export type SignalingState = "idle" | "connecting" | "incoming" | "connected";
 
 export interface ICallData {
   callerId: number;
+  reconnectFromId?: number;
   signal: SignalData;
 }
 
 export interface ICallInitData {
   peerId: number;
+  reconnectFromId?: number;
   signal: SignalData;
 }
 

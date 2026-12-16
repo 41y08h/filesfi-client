@@ -52,6 +52,9 @@ type RTCTransportPacketHeader =
       payload: { nickname: string };
     }
   | {
+      type: "peer/ping";
+    }
+  | {
       type: "fileTransport/fileInit";
       payload: {
         id: string;
@@ -422,9 +425,15 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const callTimeoutRef = useRef<number | null>(null);
   const localCloseRef = useRef(false);
   const wasInitiatorRef = useRef(false);
-  const autoReconnectRef = useRef<{ peerId: number; attempts: number } | null>(
-    null
-  );
+  const lastConnectedMyIdRef = useRef<number | null>(null);
+  const outgoingReconnectFromRef = useRef<number | undefined>(undefined);
+  const reconnectPeerRef = useRef<{
+    peerId: number;
+    previousMyId: number | null;
+    wasInitiator: boolean;
+    attempts: number;
+    expiresAt: number;
+  } | null>(null);
 
   const workerRef = useRef<Worker | null>(null);
   const downloadDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
@@ -1219,7 +1228,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
       const { header, binary } = decoded;
 
-      if (header.type === "peer/hello") {
+      if (header.type === "peer/ping") {
+        return;
+      } else if (header.type === "peer/hello") {
         const nick = (header.payload.nickname || "").trim();
         setPeerNickname(nick);
         setLastPeer((prev) => (prev ? { ...prev, nickname: nick } : prev));
@@ -1619,7 +1630,11 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
       peer.on("signal", (signal: SignalData) => {
         if (isInitiator) {
-          const payload: ICallInitData = { peerId: targetPeerId, signal };
+          const payload: ICallInitData = {
+            peerId: targetPeerId,
+            reconnectFromId: outgoingReconnectFromRef.current,
+            signal,
+          };
           socket.emit("callPeer", payload);
         } else {
           const payload: ICallData = { callerId: targetPeerId, signal };
@@ -1629,7 +1644,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
       peer.on("connect", () => {
         clearCallTimeout();
-        autoReconnectRef.current = null;
+        reconnectPeerRef.current = null;
+        outgoingReconnectFromRef.current = undefined;
+        lastConnectedMyIdRef.current = myIdRef.current;
         pendingPeerRef.current = null;
         activePeerRef.current = peer;
         setIncomingCall(undefined);
@@ -1725,19 +1742,19 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         resetSession("idle", {
           preserveForPeerId: wasConnected ? targetPeerId : undefined,
         });
-        if (
-          wasConnected &&
-          wasInitiatorRef.current &&
-          interruptedSessionRef.current?.peerId === targetPeerId
-        ) {
-          autoReconnectRef.current = { peerId: targetPeerId, attempts: 0 };
-          toast("Connection interrupted — attempting auto-reconnect...");
-        } else {
-          toast.error(
-            wasConnected
-              ? "Peer connection lost — reconnect to resume"
-              : err?.message || "Failed to establish peer connection"
-          );
+        if (wasConnected) {
+          const existingReconnect = reconnectPeerRef.current;
+          reconnectPeerRef.current = {
+            peerId: targetPeerId,
+            previousMyId:
+              existingReconnect?.previousMyId ?? lastConnectedMyIdRef.current,
+            wasInitiator: wasInitiatorRef.current,
+            attempts: existingReconnect?.attempts ?? 0,
+            expiresAt: Date.now() + 5 * 60_000,
+          };
+          toast("Connection interrupted — reconnecting...");
+        } else if (!reconnectPeerRef.current) {
+          toast.error(err?.message || "Failed to establish peer connection");
         }
       });
 
@@ -1751,15 +1768,16 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           preserveForPeerId: wasConnected ? targetPeerId : undefined,
         });
         if (wasConnected) {
-          if (
-            wasInitiatorRef.current &&
-            interruptedSessionRef.current?.peerId === targetPeerId
-          ) {
-            autoReconnectRef.current = { peerId: targetPeerId, attempts: 0 };
-            toast("Peer disconnected — attempting auto-reconnect...");
-          } else {
-            toast("Peer disconnected", { icon: "🔌" });
-          }
+          const existingReconnect = reconnectPeerRef.current;
+          reconnectPeerRef.current = {
+            peerId: targetPeerId,
+            previousMyId:
+              existingReconnect?.previousMyId ?? lastConnectedMyIdRef.current,
+            wasInitiator: wasInitiatorRef.current,
+            attempts: existingReconnect?.attempts ?? 0,
+            expiresAt: Date.now() + 5 * 60_000,
+          };
+          toast("Connection paused — reconnecting...");
         }
       });
     },
@@ -1806,16 +1824,25 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   useEventSubscription<[error: { type?: string }]>(
     "exception/callPeer",
     (error) => {
-      if (error?.type === "deviceBusy") {
-        toast.error("Peer is busy or declined the request");
-      } else if (error?.type === "callingSelf") {
-        toast.error("You cannot connect to your own ID");
-      } else if (error?.type === "deviceNotFound") {
-        toast.error("Device ID not found or offline");
-      } else {
-        toast.error("Connection request failed");
+      const pendingReconnect = reconnectPeerRef.current;
+      const shouldRetrySilently =
+        pendingReconnect &&
+        pendingReconnect.attempts < 5 &&
+        Date.now() < pendingReconnect.expiresAt &&
+        error?.type !== "callingSelf";
+
+      if (!shouldRetrySilently) {
+        reconnectPeerRef.current = null;
+        if (error?.type === "deviceBusy") {
+          toast.error("Peer is busy or declined the request");
+        } else if (error?.type === "callingSelf") {
+          toast.error("You cannot connect to your own ID");
+        } else if (error?.type === "deviceNotFound") {
+          toast.error("Device ID not found or offline");
+        } else {
+          toast.error("Connection request failed");
+        }
       }
-      autoReconnectRef.current = null;
       resetSession("idle");
     }
   );
@@ -1829,18 +1856,30 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       return;
     }
 
+    const fromId = incoming.reconnectFromId;
     const isInterruptedReconnect =
-      interruptedSessionRef.current?.peerId === incoming.callerId;
+      interruptedSessionRef.current !== null &&
+      (interruptedSessionRef.current.peerId === incoming.callerId ||
+        (fromId !== undefined &&
+          interruptedSessionRef.current.peerId === fromId));
+
+    const isSessionReconnect =
+      reconnectPeerRef.current !== null &&
+      Date.now() < reconnectPeerRef.current.expiresAt &&
+      (reconnectPeerRef.current.peerId === incoming.callerId ||
+        (fromId !== undefined && reconnectPeerRef.current.peerId === fromId));
+
     const isTrustedCaller = trustedPeersRef.current.some(
-      (p) => p.id === incoming.callerId
+      (p) => p.id === incoming.callerId || (fromId !== undefined && p.id === fromId)
     );
 
-    if (isInterruptedReconnect || isTrustedCaller) {
-      toast.success(
-        isInterruptedReconnect
-          ? `Auto-reconnecting with #${incoming.callerId}`
-          : `Auto-accepted trusted device #${incoming.callerId}`
-      );
+    if (isInterruptedReconnect && interruptedSessionRef.current) {
+      interruptedSessionRef.current.peerId = incoming.callerId;
+    }
+
+    if (isInterruptedReconnect || isSessionReconnect || isTrustedCaller) {
+      reconnectPeerRef.current = null;
+      toast.success(`Reconnected with #${incoming.callerId}`);
       startCalleeAnswer(incoming);
       return;
     }
@@ -1861,8 +1900,8 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     }
   });
 
-  const call = useCallback(
-    (targetPeerId: number) => {
+  const initiateOutgoingCall = useCallback(
+    (targetPeerId: number, options?: { isAutoReconnect?: boolean; reconnectFromId?: number }) => {
       if (
         !Number.isInteger(targetPeerId) ||
         targetPeerId < 100000 ||
@@ -1873,13 +1912,21 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       }
 
       if (myIdRef.current !== null && targetPeerId === myIdRef.current) {
-        toast.error("You cannot connect to your own ID");
+        if (!options?.isAutoReconnect) {
+          toast.error("You cannot connect to your own ID");
+        }
         return;
       }
 
       if (signalingStateRef.current !== "idle") {
-        toast.error("A connection is already active or pending");
+        if (!options?.isAutoReconnect) {
+          toast.error("A connection is already active or pending");
+        }
         return;
+      }
+
+      if (!options?.isAutoReconnect) {
+        reconnectPeerRef.current = null;
       }
 
       if (
@@ -1889,6 +1936,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         discardInterruptedSnapshot();
       }
 
+      outgoingReconnectFromRef.current = options?.reconnectFromId;
       wasInitiatorRef.current = true;
       resetSession("connecting");
       setPeerID(targetPeerId);
@@ -1900,46 +1948,85 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       callTimeoutRef.current = window.setTimeout(() => {
         if (signalingStateRef.current === "connecting") {
           resetSession("idle");
-          toast.error(`No response from #${targetPeerId}`);
+          if (!reconnectPeerRef.current) {
+            toast.error(`No response from #${targetPeerId}`);
+          }
         }
       }, CALL_TIMEOUT_MS);
     },
     [attachPeerHandlers, discardInterruptedSnapshot, resetSession]
   );
 
-  // Auto-reconnect initiator after transient Wi-Fi / screen-lock drops
+  const call = useCallback(
+    (targetPeerId: number) => {
+      initiateOutgoingCall(targetPeerId);
+    },
+    [initiateOutgoingCall]
+  );
+
+  // Lightweight DataChannel keepalive while visible to prevent idle NAT/mobile drops
   useEffect(() => {
-    if (signalingState !== "idle" || !isSocketConnected) return;
+    if (signalingState !== "connected") return;
+    const pingTimer = window.setInterval(() => {
+      if (!document.hidden && activePeerRef.current?.connected) {
+        sendPacket({ type: "peer/ping" });
+      }
+    }, 10_000);
+    return () => window.clearInterval(pingTimer);
+  }, [sendPacket, signalingState]);
+
+  // Auto-reconnect after transient Android gallery/background drops (works even with 0 active transfers)
+  useEffect(() => {
+    if (signalingState !== "idle" || !isSocketConnected || myId === null) {
+      return;
+    }
 
     let retryTimer: number | null = null;
-    const attemptReconnect = () => {
-      const pending = autoReconnectRef.current;
-      if (!pending || pending.attempts >= 2 || document.hidden) return;
+    const scheduleReconnect = () => {
+      const pending = reconnectPeerRef.current;
+      if (!pending || document.hidden) return;
+      if (Date.now() > pending.expiresAt || pending.attempts >= 5) {
+        reconnectPeerRef.current = null;
+        return;
+      }
       if (signalingStateRef.current !== "idle") return;
+
+      const delay =
+        pending.attempts === 0
+          ? pending.wasInitiator
+            ? 700
+            : 2600
+          : 1500 + pending.attempts * 1000;
 
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       retryTimer = window.setTimeout(() => {
-        const current = autoReconnectRef.current;
+        const current = reconnectPeerRef.current;
         if (
           !current ||
-          current.attempts >= 2 ||
           document.hidden ||
-          signalingStateRef.current !== "idle"
+          signalingStateRef.current !== "idle" ||
+          Date.now() > current.expiresAt ||
+          current.attempts >= 5
         ) {
           return;
         }
         current.attempts += 1;
-        call(current.peerId);
-      }, 1400);
+        initiateOutgoingCall(current.peerId, {
+          isAutoReconnect: true,
+          reconnectFromId: current.previousMyId ?? undefined,
+        });
+      }, delay);
     };
 
-    attemptReconnect();
-    document.addEventListener("visibilitychange", attemptReconnect);
+    scheduleReconnect();
+    document.addEventListener("visibilitychange", scheduleReconnect);
+    window.addEventListener("focus", scheduleReconnect);
     return () => {
       if (retryTimer !== null) window.clearTimeout(retryTimer);
-      document.removeEventListener("visibilitychange", attemptReconnect);
+      document.removeEventListener("visibilitychange", scheduleReconnect);
+      window.removeEventListener("focus", scheduleReconnect);
     };
-  }, [call, isSocketConnected, signalingState]);
+  }, [initiateOutgoingCall, isSocketConnected, myId, signalingState]);
 
   const acceptIncomingCall = useCallback(() => {
     if (!incomingCall || signalingStateRef.current !== "incoming") return;
@@ -1965,20 +2052,23 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   const cancelOutgoingCall = useCallback(() => {
     if (signalingStateRef.current !== "connecting") return;
-    autoReconnectRef.current = null;
+    reconnectPeerRef.current = null;
+    outgoingReconnectFromRef.current = undefined;
     resetSession("idle");
     toast("Connection request cancelled");
   }, [resetSession]);
 
   const disconnect = useCallback(() => {
-    autoReconnectRef.current = null;
+    reconnectPeerRef.current = null;
+    outgoingReconnectFromRef.current = undefined;
     discardInterruptedSnapshot();
     resetSession("idle");
     toast.success("Disconnected");
   }, [discardInterruptedSnapshot, resetSession]);
 
   const clearLastPeer = useCallback(() => {
-    autoReconnectRef.current = null;
+    reconnectPeerRef.current = null;
+    outgoingReconnectFromRef.current = undefined;
     discardInterruptedSnapshot();
     setLastPeer(null);
   }, [discardInterruptedSnapshot]);

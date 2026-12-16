@@ -1,4 +1,11 @@
-import React, { FC, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  FC,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/router";
 import {
   Archive,
@@ -98,11 +105,81 @@ const Home: FC = () => {
   const sharedCheckedRef = useRef(false);
   const instantSendRef = useRef(instantSend);
   const signalingStateRef = useRef(signalingState);
+  const persistentFileInputRef = useRef<HTMLInputElement | null>(null);
+  const persistentFolderInputRef = useRef<HTMLInputElement | null>(null);
+  const activePickerInputRef = useRef<HTMLInputElement | null>(null);
+  const handledPickerListsRef = useRef<WeakSet<FileList>>(new WeakSet());
 
   useEffect(() => {
     instantSendRef.current = instantSend;
     signalingStateRef.current = signalingState;
   });
+
+  const processPersistentInputFiles = useCallback(
+    (fileList: FileList | null) => {
+      if (!fileList || fileList.length === 0) return;
+      if (handledPickerListsRef.current.has(fileList)) return;
+      handledPickerListsRef.current.add(fileList);
+      activePickerInputRef.current = null;
+
+      const entries = normalizeSelectedFiles(fileList);
+      if (signalingStateRef.current === "connected") {
+        if (instantSendRef.current) {
+          sendFiles(entries);
+          toast.success(
+            `Sending ${entries.length} ${entries.length === 1 ? "file" : "files"}...`
+          );
+        } else {
+          setPendingEntries(entries);
+          setIsSendingModalOpen(true);
+        }
+      } else {
+        addQueuedFiles(entries);
+        toast.success(
+          `Selected ${entries.length} file(s) — sending once connected`
+        );
+      }
+    },
+    [addQueuedFiles, sendFiles]
+  );
+
+  // Android fallback for persistent gallery/folder pickers so returning after a long selection works even during reconnect
+  useEffect(() => {
+    let timerId: number | null = null;
+
+    const checkPendingPicker = () => {
+      if (document.hidden) return;
+      const input = activePickerInputRef.current;
+      if (!input) return;
+
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        if (
+          activePickerInputRef.current === input &&
+          input.files &&
+          input.files.length > 0
+        ) {
+          processPersistentInputFiles(input.files);
+        }
+      }, 350);
+    };
+
+    window.addEventListener("focus", checkPendingPicker);
+    document.addEventListener("visibilitychange", checkPendingPicker);
+
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener("focus", checkPendingPicker);
+      document.removeEventListener("visibilitychange", checkPendingPicker);
+    };
+  }, [processPersistentInputFiles]);
+
+  const openPersistentPicker = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.value = "";
+    activePickerInputRef.current = input;
+    input.click();
+  }, []);
 
   // Consume files/text shared from OS via PWA Share Target (/?shared=1)
   useEffect(() => {
@@ -343,6 +420,13 @@ const Home: FC = () => {
 
   function handleSelectEntries(entries: SelectedFileEntry[]) {
     if (!entries.length) return;
+    if (signalingStateRef.current !== "connected") {
+      addQueuedFiles(entries);
+      toast.success(
+        `Queued ${entries.length} ${entries.length === 1 ? "file" : "files"} — sending once connected`
+      );
+      return;
+    }
     if (instantSend) {
       sendFiles(entries);
       toast.success(
@@ -413,10 +497,52 @@ const Home: FC = () => {
     }
   }
 
-  if (!isSocketConnected) return <ConnectingScreen />;
+  const handlePickFiles = useCallback(
+    () => openPersistentPicker(persistentFileInputRef.current),
+    [openPersistentPicker]
+  );
+  const handlePickFolder = useCallback(
+    () => openPersistentPicker(persistentFolderInputRef.current),
+    [openPersistentPicker]
+  );
+
+  const persistentPickers = (
+    <>
+      <input
+        ref={persistentFileInputRef}
+        type="file"
+        multiple
+        className="sr-only"
+        onChange={(e) => processPersistentInputFiles(e.target.files)}
+      />
+      <input
+        ref={persistentFolderInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+        className="sr-only"
+        onChange={(e) => processPersistentInputFiles(e.target.files)}
+      />
+      <CaptureModal
+        isOpen={isCaptureOpen}
+        onClose={() => setIsCaptureOpen(false)}
+        onCapture={handleSelectEntries}
+      />
+    </>
+  );
+
+  if (!isSocketConnected) {
+    return (
+      <>
+        {persistentPickers}
+        <ConnectingScreen />
+      </>
+    );
+  }
   if (signalingState !== "connected") {
     return (
       <>
+        {persistentPickers}
         {isWindowDragging && (
           <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/40 border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
             <div className="rounded-lg bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-xl flex items-center gap-3">
@@ -427,7 +553,10 @@ const Home: FC = () => {
             </div>
           </div>
         )}
-        <ConnectScreen />
+        <ConnectScreen
+          onPickFiles={handlePickFiles}
+          onPickFolder={handlePickFolder}
+        />
       </>
     );
   }
@@ -450,6 +579,7 @@ const Home: FC = () => {
 
   return (
     <div className="px-4 py-6 sm:px-8 lg:px-20 md:py-10 flex-grow flex flex-col">
+      {persistentPickers}
       {signalingState === "connected" && isWindowDragging && (
         <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/40 border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
           <div className="rounded-lg bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-xl flex items-center gap-3">
@@ -471,12 +601,6 @@ const Home: FC = () => {
           setPendingEntries([]);
         }}
         onConfirmSend={handleConfirmSend}
-      />
-
-      <CaptureModal
-        isOpen={isCaptureOpen}
-        onClose={() => setIsCaptureOpen(false)}
-        onCapture={handleSelectEntries}
       />
 
       <MediaPreviewModal
@@ -569,6 +693,8 @@ const Home: FC = () => {
         </div>
 
         <FileInput
+          onPickFiles={handlePickFiles}
+          onPickFolder={handlePickFolder}
           onSelect={handleSelectEntries}
           onPasteText={(text) => {
             sendMessage(text);

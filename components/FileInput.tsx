@@ -19,6 +19,8 @@ interface Props {
   onSelect: (entries: SelectedFileEntry[]) => void;
   onPasteText?: (text: string) => void;
   onOpenCapture?: () => void;
+  onPickFiles?: () => void;
+  onPickFolder?: () => void;
   compact?: boolean;
   label?: string;
 }
@@ -27,6 +29,8 @@ const FileInput: FC<Props> = ({
   onSelect,
   onPasteText,
   onOpenCapture,
+  onPickFiles,
+  onPickFolder,
   compact = false,
   label,
 }) => {
@@ -180,7 +184,9 @@ const FileInput: FC<Props> = ({
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
-            onClick={() => openPicker(fileInputRef.current)}
+            onClick={() =>
+              onPickFiles ? onPickFiles() : openPicker(fileInputRef.current)
+            }
             className="inline-flex items-center gap-1.5 bg-gray-900/90 hover:bg-gray-900 text-white px-3 py-1.5 rounded-md text-xs transition"
           >
             <FileUp className="w-3.5 h-3.5" />
@@ -188,7 +194,9 @@ const FileInput: FC<Props> = ({
           </button>
           <button
             type="button"
-            onClick={() => openPicker(folderInputRef.current)}
+            onClick={() =>
+              onPickFolder ? onPickFolder() : openPicker(folderInputRef.current)
+            }
             className="inline-flex items-center gap-1.5 bg-white/90 hover:bg-white text-gray-900 px-3 py-1.5 rounded-md text-xs font-medium transition"
           >
             <FolderUp className="w-3.5 h-3.5" />

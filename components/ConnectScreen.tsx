@@ -35,7 +35,12 @@ import QrScannerModal from "./QrScannerModal";
 
 const subscribeNoop = () => () => {};
 
-const ConnectScreen: FC = () => {
+interface Props {
+  onPickFiles?: () => void;
+  onPickFolder?: () => void;
+}
+
+const ConnectScreen: FC<Props> = ({ onPickFiles, onPickFolder }) => {
   const router = useRouter();
   const { id, nearbyPeers } = useWebSocket();
   const {
@@ -422,6 +427,8 @@ const ConnectScreen: FC = () => {
         <FileInput
           compact
           label="Select, drop, or paste files to queue before connecting"
+          onPickFiles={onPickFiles}
+          onPickFolder={onPickFolder}
           onSelect={(entries) => {
             addQueuedFiles(entries);
             toast.success(`Queued ${entries.length} file(s) — connect to send`);
