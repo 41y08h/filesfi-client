@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "FilesFi - Share files with ease",
   "short_name": "FilesFi",
   "description": "Direct peer-to-peer file, folder, and message sharing over WebRTC.",
