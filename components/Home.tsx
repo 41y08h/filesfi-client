@@ -109,7 +109,10 @@ const Home: FC = () => {
 
   const dragDepthRef = useRef(0);
   const sharedCheckedRef = useRef(false);
-  const openedMessagesViaPushRef = useRef(false);
+  const openedViaPushRef = useRef<{ messages: boolean; preview: boolean }>({
+    messages: false,
+    preview: false,
+  });
   const incomingMessageCountRef = useRef(incomingMessageCount);
   const instantSendRef = useRef(instantSend);
   const signalingStateRef = useRef(signalingState);
@@ -126,10 +129,13 @@ const Home: FC = () => {
 
   useEffect(() => {
     const handleRouteChange = (url: string) => {
-      const hasMessagesParam = /[?&]messages=1(?:&|$)/.test(url);
-      if (!hasMessagesParam) {
-        openedMessagesViaPushRef.current = false;
+      if (!/[?&]messages=1(?:&|$)/.test(url)) {
+        openedViaPushRef.current.messages = false;
         setSeenIncomingCount(incomingMessageCountRef.current);
+      }
+      if (!/[?&]preview=1(?:&|$)/.test(url)) {
+        openedViaPushRef.current.preview = false;
+        setPreviewState(null);
       }
     };
 
@@ -388,35 +394,34 @@ const Home: FC = () => {
   }, [timelineFiles, searchQuery]);
 
   const isMessagesOpen = router.isReady && router.query.messages === "1";
+  const isPreviewOpen = router.isReady && router.query.preview === "1";
 
   const unreadMessageCount = isMessagesOpen
     ? 0
     : Math.max(0, incomingMessageCount - seenIncomingCount);
 
-  const openMessagesDialog = () => {
-    setSeenIncomingCount(incomingMessageCount);
-    if (router.query.messages === "1") return;
-    openedMessagesViaPushRef.current = true;
+  const pushDialogParam = (param: "messages" | "preview") => {
+    if (router.query[param] === "1") return;
+    openedViaPushRef.current[param] = true;
     void router.push(
       {
         pathname: router.pathname,
-        query: { ...router.query, messages: "1" },
+        query: { ...router.query, [param]: "1" },
       },
       undefined,
       { shallow: true, scroll: false }
     );
   };
 
-  const closeMessagesDialog = () => {
-    setSeenIncomingCount(incomingMessageCount);
-    if (router.query.messages !== "1") return;
-    if (openedMessagesViaPushRef.current) {
-      openedMessagesViaPushRef.current = false;
+  const popDialogParam = (param: "messages" | "preview") => {
+    if (router.query[param] !== "1") return;
+    if (openedViaPushRef.current[param]) {
+      openedViaPushRef.current[param] = false;
       router.back();
       return;
     }
     const rest = { ...router.query };
-    delete rest.messages;
+    delete rest[param];
     void router.replace(
       {
         pathname: router.pathname,
@@ -425,6 +430,26 @@ const Home: FC = () => {
       undefined,
       { shallow: true, scroll: false }
     );
+  };
+
+  const openMessagesDialog = () => {
+    setSeenIncomingCount(incomingMessageCount);
+    pushDialogParam("messages");
+  };
+
+  const closeMessagesDialog = () => {
+    setSeenIncomingCount(incomingMessageCount);
+    popDialogParam("messages");
+  };
+
+  const openPreviewDialog = (source: "timeline" | "staged", id: string) => {
+    setPreviewState({ source, id });
+    pushDialogParam("preview");
+  };
+
+  const closePreviewDialog = () => {
+    setPreviewState(null);
+    popDialogParam("preview");
   };
 
   const activeSelectedIds = useMemo(() => {
@@ -558,9 +583,10 @@ const Home: FC = () => {
     previewState?.source === "staged"
       ? stagedPreviewItems
       : timelinePreviewItems;
-  const activePreviewFile = previewState
-    ? activePreviewItems.find((item) => item.id === previewState.id) ?? null
-    : null;
+  const activePreviewFile =
+    isPreviewOpen && previewState
+      ? activePreviewItems.find((item) => item.id === previewState.id) ?? null
+      : null;
 
   return (
     <div className="px-3 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-5 flex-grow flex flex-col">
@@ -585,7 +611,7 @@ const Home: FC = () => {
         onSelectFile={(item) =>
           setPreviewState((prev) => (prev ? { ...prev, id: item.id } : null))
         }
-        onClose={() => setPreviewState(null)}
+        onClose={closePreviewDialog}
         onSave={saveFile}
         onShare={shareFile}
       />
@@ -759,9 +785,7 @@ const Home: FC = () => {
             onRemove={removeStagedFile}
             onClear={clearStagedFiles}
             onSend={handleSendStaged}
-            onPreviewStaged={(entry) =>
-              setPreviewState({ source: "staged", id: entry.id })
-            }
+            onPreviewStaged={(entry) => openPreviewDialog("staged", entry.id)}
           />
         </div>
 
@@ -910,9 +934,7 @@ const Home: FC = () => {
                         onShare={shareFile}
                         onStopReceiving={stopReceivingFile}
                         onStopSending={stopSendingFile}
-                        onPreview={(f) =>
-                          setPreviewState({ source: "timeline", id: f.id })
-                        }
+                        onPreview={(f) => openPreviewDialog("timeline", f.id)}
                       />
                     ))}
                   </div>
