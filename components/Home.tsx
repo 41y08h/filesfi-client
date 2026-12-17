@@ -593,7 +593,7 @@ const Home: FC = () => {
       {persistentPickers}
 
       {isWindowDragging && (
-        <div className="animate-fade-slide-up fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/45 backdrop-blur-[2px] border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
+        <div className="animate-fade-slide-up fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/50 border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
           <div className="animate-scale-pop rounded-xl bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-2xl flex items-center gap-3">
             <UploadCloud className="w-5 h-5 animate-node-float text-blue-400" />
             <span className="text-sm font-medium">
@@ -681,7 +681,7 @@ const Home: FC = () => {
                   type="button"
                   onClick={() => setShowOptions((prev) => !prev)}
                   aria-expanded={showOptions}
-                  className="pressable inline-flex items-center gap-1.5 rounded-full bg-white/45 dark:bg-gray-900/45 backdrop-blur-md border border-white/60 dark:border-white/10 px-2.5 py-1 hover:text-gray-900 dark:hover:text-gray-100"
+                  className="pressable inline-flex items-center gap-1.5 rounded-full bg-white/75 dark:bg-gray-900/75 border border-white/60 dark:border-white/10 px-2.5 py-1 hover:text-gray-900 dark:hover:text-gray-100 shadow-sm"
                 >
                   <SlidersHorizontal className="w-3 h-3" />
                   <span>Transfer options</span>
@@ -704,7 +704,7 @@ const Home: FC = () => {
                 <button
                   type="button"
                   onClick={openMessagesDialog}
-                  className="pressable relative inline-flex items-center gap-1.5 rounded-full bg-white/60 dark:bg-gray-900/60 backdrop-blur-md border border-white/65 dark:border-white/15 px-2.5 py-1 text-gray-800 dark:text-gray-200 hover:border-blue-500/60 dark:hover:border-blue-400/50 shadow-sm flex-shrink-0"
+                  className="pressable relative inline-flex items-center gap-1.5 rounded-full bg-white/80 dark:bg-gray-900/80 border border-white/65 dark:border-white/15 px-2.5 py-1 text-gray-800 dark:text-gray-200 hover:border-blue-500/60 dark:hover:border-blue-400/50 shadow-sm flex-shrink-0"
                 >
                   <MessageSquare className="w-3 h-3 text-blue-700 dark:text-blue-400" />
                   <span>Messages</span>
@@ -723,7 +723,7 @@ const Home: FC = () => {
             </div>
 
             {showOptions && (
-              <div className="animate-fade-slide-up rounded-xl bg-white/60 dark:bg-gray-900/60 backdrop-blur-xl border border-white/65 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-700 dark:text-gray-300 shadow-sm">
+              <div className="animate-fade-slide-up rounded-xl bg-white/75 dark:bg-gray-900/75 backdrop-blur-md border border-white/65 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-700 dark:text-gray-300 shadow-sm">
                 <div className="flex items-center gap-3 flex-wrap">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
                     <input
@@ -802,8 +802,8 @@ const Home: FC = () => {
         <div className="order-3 relative z-20 flex flex-col gap-3.5 min-w-0 lg:col-start-8 lg:col-span-5 xl:col-start-9 xl:col-span-4 lg:row-start-2">
           {/* Files List Card — only shown when transfers exist */}
           {timelineFiles.length > 0 && (
-            <div className="animate-fade-slide-up relative z-20 bg-white/55 dark:bg-gray-900/55 backdrop-blur-xl border border-white/65 dark:border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.08)] rounded-xl flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-gray-900/75 dark:bg-gray-950/75 backdrop-blur-md border-b border-white/10 text-white">
+            <div className="animate-fade-slide-up relative z-20 bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border border-white/65 dark:border-white/10 shadow-[0_6px_24px_rgba(0,0,0,0.08)] rounded-xl flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-gray-900/90 dark:bg-gray-950/90 border-b border-white/10 text-white">
                 <div className="flex items-center min-w-0">
                   <Folder className="mr-2 w-4 h-4 text-white flex-shrink-0" />
                   <span className="text-sm font-light">

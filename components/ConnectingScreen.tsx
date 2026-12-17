@@ -11,7 +11,7 @@ const ConnectingScreen: FC<{ compact?: boolean }> = ({ compact = false }) => {
   if (socketStatus === "unconfigured") {
     return (
       <div className={wrapperClass}>
-        <div className="bg-white/70 dark:bg-gray-900/65 backdrop-blur-xl border border-white/65 dark:border-white/10 rounded-xl p-6 max-w-md w-full text-center shadow-lg">
+        <div className="bg-white/75 dark:bg-gray-900/75 backdrop-blur-md border border-white/65 dark:border-white/10 rounded-xl p-6 max-w-md w-full text-center shadow-lg">
           <Wrench className="text-3xl mx-auto mb-2 text-gray-800 dark:text-gray-200" />
           <p className="font-semibold text-gray-900 dark:text-white">
             Server not configured
@@ -30,7 +30,7 @@ const ConnectingScreen: FC<{ compact?: boolean }> = ({ compact = false }) => {
   if (socketStatus === "error") {
     return (
       <div className={wrapperClass}>
-        <div className="bg-white/70 dark:bg-gray-900/65 backdrop-blur-xl border border-white/65 dark:border-white/10 rounded-xl p-6 max-w-md w-full text-center shadow-lg">
+        <div className="bg-white/75 dark:bg-gray-900/75 backdrop-blur-md border border-white/65 dark:border-white/10 rounded-xl p-6 max-w-md w-full text-center shadow-lg">
           <AlertCircle className="text-3xl mx-auto mb-2 text-red-600 dark:text-red-400" />
           <p className="font-semibold text-gray-900 dark:text-white">
             Unable to connect

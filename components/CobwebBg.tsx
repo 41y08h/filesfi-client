@@ -11,8 +11,9 @@ interface Particle {
 }
 
 const MIN_PARTICLES = 10;
-const MAX_PARTICLES = 42;
-const AREA_PER_NODE = 48_000; // Keeps uniform low spatial density from phones to large monitors
+const MAX_PARTICLES = 36;
+const AREA_PER_NODE = 52_000;
+const FRAME_INTERVAL_MS = 1000 / 30; // Cap ambient canvas at ~30fps to avoid constant backdrop re-compositing
 const PROTON_MEASURE = 100;
 
 function computeParticleCount(width: number, height: number): number {
@@ -24,21 +25,21 @@ function computeParticleCount(width: number, height: number): number {
 }
 
 function createParticle(width: number, height: number): Particle {
-  const speed = (0.24 + Math.random() * 0.26) * PROTON_MEASURE;
+  const speed = (0.22 + Math.random() * 0.24) * PROTON_MEASURE;
   const angle = Math.random() * Math.PI * 2;
   return {
     x: Math.random() * width,
     y: Math.random() * height,
     vx: Math.cos(angle) * speed,
     vy: Math.sin(angle) * speed,
-    radius: 1 + Math.random() * 2.5,
-    alpha: 0.18 + Math.random() * 0.55,
+    radius: 1 + Math.random() * 2.2,
+    alpha: 0.18 + Math.random() * 0.5,
   };
 }
 
 /**
  * Ambient low-density cobweb network canvas that scales node count by viewport
- * area so mobile phones stay just as airy as desktop screens.
+ * area and caps frame rate (~30fps) so mobile/laptop GPUs stay smooth.
  */
 const CobwebBg: FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -62,7 +63,7 @@ const CobwebBg: FC = () => {
     let animationId = 0;
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let lastTime = performance.now();
+    let lastDrawAt = performance.now();
     const particles: Particle[] = [];
 
     const syncParticlesToViewport = () => {
@@ -81,7 +82,7 @@ const CobwebBg: FC = () => {
       width = window.innerWidth;
       height = window.innerHeight;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
@@ -99,19 +100,20 @@ const CobwebBg: FC = () => {
     resize();
 
     const drawFrame = (now: number, animate: boolean) => {
-      const dt = animate ? Math.min((now - lastTime) / 1000, 0.05) : 0;
-      lastTime = now;
+      const dt = animate ? Math.min((now - lastDrawAt) / 1000, 0.08) : 0;
+      lastDrawAt = now;
 
       ctx.clearRect(0, 0, width, height);
 
       const isDark = themeRef.current === "dark";
       const dotRgb = isDark ? "185, 194, 209" : "51, 51, 51";
       const lineRgb = isDark ? "148, 163, 184" : "15, 23, 42";
-      const maxLineAlpha = isDark ? 0.26 : 0.32;
+      const maxLineAlpha = isDark ? 0.24 : 0.28;
       const maxConnectDist = Math.min(
-        135,
-        Math.max(92, Math.min(width, height) * 0.24)
+        130,
+        Math.max(90, Math.min(width, height) * 0.23)
       );
+      const maxDistSq = maxConnectDist * maxConnectDist;
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
@@ -135,7 +137,6 @@ const CobwebBg: FC = () => {
         ctx.fillStyle = `rgba(${dotRgb}, ${p.alpha})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2, true);
-        ctx.closePath();
         ctx.fill();
       }
 
@@ -146,15 +147,15 @@ const CobwebBg: FC = () => {
           const pB = particles[j];
           const dx = pA.x - pB.x;
           const dy = pA.y - pB.y;
-          const dist = Math.hypot(dx, dy);
+          const distSq = dx * dx + dy * dy;
 
-          if (dist < maxConnectDist) {
+          if (distSq < maxDistSq) {
+            const dist = Math.sqrt(distSq);
             const alpha = (1 - dist / maxConnectDist) * maxLineAlpha;
             ctx.strokeStyle = `rgba(${lineRgb}, ${alpha})`;
             ctx.beginPath();
             ctx.moveTo(pA.x, pA.y);
             ctx.lineTo(pB.x, pB.y);
-            ctx.closePath();
             ctx.stroke();
           }
         }
@@ -162,27 +163,37 @@ const CobwebBg: FC = () => {
     };
 
     const loop = (now: number) => {
-      drawFrame(now, true);
       animationId = window.requestAnimationFrame(loop);
+      if (document.hidden) return;
+      if (now - lastDrawAt < FRAME_INTERVAL_MS) return;
+      drawFrame(now, true);
     };
 
     if (prefersReducedMotion) {
-      drawFrame(lastTime, false);
+      drawFrame(lastDrawAt, false);
     } else {
       animationId = window.requestAnimationFrame(loop);
     }
 
-    const handleResize = () => {
-      resize();
-      if (prefersReducedMotion) {
-        drawFrame(lastTime, false);
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        lastDrawAt = performance.now();
       }
     };
 
+    const handleResize = () => {
+      resize();
+      if (prefersReducedMotion) {
+        drawFrame(lastDrawAt, false);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("resize", handleResize);
 
     return () => {
       if (animationId) window.cancelAnimationFrame(animationId);
+      document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("resize", handleResize);
     };
   }, []);

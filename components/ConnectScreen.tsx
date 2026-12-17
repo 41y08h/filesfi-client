@@ -368,7 +368,7 @@ const ConnectScreen: FC<Props> = ({
 
   if (!isSocketConnected) {
     return (
-      <div className="relative z-20 flex-1 flex items-center justify-center rounded-xl bg-white/55 dark:bg-gray-900/55 backdrop-blur-xl border border-white/65 dark:border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.08)] p-6">
+      <div className="relative z-20 flex-1 flex items-center justify-center rounded-xl bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border border-white/65 dark:border-white/10 shadow-[0_8px_24px_rgba(0,0,0,0.08)] p-6">
         <ConnectingScreen compact />
       </div>
     );
@@ -389,7 +389,7 @@ const ConnectScreen: FC<Props> = ({
       />
 
       {/* Floating Glass Identity & Controls Bar */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 bg-white/55 dark:bg-gray-900/55 backdrop-blur-xl border border-white/65 dark:border-white/10 shadow-[0_8px_28px_rgba(0,0,0,0.07)]">
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border border-white/65 dark:border-white/10 shadow-[0_6px_24px_rgba(0,0,0,0.07)]">
         {isEditingName ? (
           <form
             onSubmit={handleSaveNickname}
@@ -579,7 +579,7 @@ const ConnectScreen: FC<Props> = ({
       </div>
 
       {nearbyPeers.length >= 6 && (
-        <div className="relative z-20 mt-2.5 flex items-center gap-2 bg-white/55 dark:bg-gray-900/55 backdrop-blur-xl border border-white/65 dark:border-white/10 rounded-xl px-3 py-1.5 shadow-sm">
+        <div className="relative z-20 mt-2.5 flex items-center gap-2 bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border border-white/65 dark:border-white/10 rounded-xl px-3 py-1.5 shadow-sm">
           <Search className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400 flex-shrink-0" />
           <input
             type="text"
@@ -606,15 +606,22 @@ const ConnectScreen: FC<Props> = ({
       {viewMode === "network" ? (
         <div key="network-view" className="animate-fade-slide-up relative z-0 mt-3 flex-1 flex flex-col overflow-visible">
           <div className="relative w-full flex-1 min-h-[340px] sm:min-h-[420px] lg:min-h-[calc(100vh-10.5rem)] overflow-visible">
-            {/* Soft Drifting Full-Page Ambient Glows (no hard rings or walls) */}
+            {/* Static Pure-CSS Radial Ambient Glows (zero blur filter GPU cost) */}
             <div
               aria-hidden="true"
-              className="animate-aurora-float pointer-events-none absolute left-[42%] top-[44%] w-[460px] h-[460px] sm:w-[700px] sm:h-[700px] rounded-full bg-blue-500/15 dark:bg-blue-500/15 blur-3xl"
+              style={{
+                background:
+                  "radial-gradient(circle, rgba(37, 99, 235, 0.14) 0%, rgba(37, 99, 235, 0) 70%)",
+              }}
+              className="pointer-events-none absolute left-[42%] top-[44%] -translate-x-1/2 -translate-y-1/2 w-[480px] h-[480px] sm:w-[720px] sm:h-[720px] rounded-full"
             />
             <div
               aria-hidden="true"
-              style={{ animationDelay: "-5s" }}
-              className="animate-aurora-float pointer-events-none absolute left-[62%] top-[58%] w-[380px] h-[380px] sm:w-[580px] sm:h-[580px] rounded-full bg-emerald-400/10 dark:bg-indigo-500/15 blur-3xl"
+              style={{
+                background:
+                  "radial-gradient(circle, rgba(16, 185, 129, 0.1) 0%, rgba(99, 102, 241, 0) 70%)",
+              }}
+              className="pointer-events-none absolute left-[62%] top-[58%] -translate-x-1/2 -translate-y-1/2 w-[400px] h-[400px] sm:w-[600px] sm:h-[600px] rounded-full"
             />
 
             {/* Curved Bezier Constellation Threads + Peer Mesh */}
@@ -744,13 +751,15 @@ const ConnectScreen: FC<Props> = ({
             {/* Center Anchor Orb (This Device) */}
             <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center pointer-events-none">
               <div className="animate-drift-a flex flex-col items-center">
-                <div className="animate-hub-glow relative h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-gray-900/90 dark:bg-gray-950/90 backdrop-blur-md text-white border-2 border-blue-500/80 dark:border-blue-400/75 shadow-xl flex items-center justify-center">
+                <div className="animate-hub-glow relative h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-gray-900/95 dark:bg-gray-950/95 text-white border-2 border-blue-500/80 dark:border-blue-400/75 flex items-center justify-center">
                   <Radio className="w-5 h-5 sm:w-6 sm:h-6 text-blue-300" />
                   <span className="absolute top-0 right-0 h-3 w-3 rounded-full bg-green-500 ring-2 ring-white dark:ring-gray-900">
-                    <span className="animate-ping-soft absolute inset-0 rounded-full bg-green-400" />
+                    {activeSessionCount > 0 && (
+                      <span className="animate-ping-soft absolute inset-0 rounded-full bg-green-400" />
+                    )}
                   </span>
                 </div>
-                <span className="mt-1.5 px-2.5 py-0.5 rounded-full bg-gray-900/80 dark:bg-gray-950/85 backdrop-blur-md border border-white/15 text-white text-[11px] font-medium max-w-[130px] truncate shadow-sm">
+                <span className="mt-1.5 px-2.5 py-0.5 rounded-full bg-gray-900/90 dark:bg-gray-950/95 border border-white/15 text-white text-[11px] font-medium max-w-[130px] truncate shadow-sm">
                   {myNickname}
                 </span>
               </div>
@@ -758,19 +767,19 @@ const ConnectScreen: FC<Props> = ({
 
             {nearbyPeers.length === 0 ? (
               <div className="animate-fade-slide-up pointer-events-none absolute inset-x-4 bottom-2 text-center">
-                <span className="inline-block rounded-full bg-white/50 dark:bg-gray-900/55 backdrop-blur-md border border-white/60 dark:border-white/10 px-3 py-1 text-xs text-gray-700 dark:text-gray-300 shadow-sm">
+                <span className="inline-block rounded-full bg-white/75 dark:bg-gray-900/75 border border-white/60 dark:border-white/10 px-3 py-1 text-xs text-gray-700 dark:text-gray-300 shadow-sm">
                   Open FilesFi on another device to connect
                 </span>
               </div>
             ) : filteredPeers.length === 0 ? (
               <div className="animate-fade-slide-up pointer-events-none absolute inset-x-4 bottom-2 text-center">
-                <span className="inline-block rounded-full bg-white/50 dark:bg-gray-900/55 backdrop-blur-md border border-white/60 dark:border-white/10 px-3 py-1 text-xs text-gray-600 dark:text-gray-300">
+                <span className="inline-block rounded-full bg-white/75 dark:bg-gray-900/75 border border-white/60 dark:border-white/10 px-3 py-1 text-xs text-gray-600 dark:text-gray-300">
                   No online devices match &ldquo;{searchQuery.trim()}&rdquo;
                 </span>
               </div>
             ) : multiSelectMode ? (
               <div className="pointer-events-none absolute inset-x-4 bottom-1.5 text-center">
-                <span className="inline-block rounded-full bg-white/55 dark:bg-gray-900/55 backdrop-blur-md border border-white/60 dark:border-white/10 px-3 py-0.5 text-[11px] text-gray-700 dark:text-gray-300">
+                <span className="inline-block rounded-full bg-white/75 dark:bg-gray-900/75 border border-white/60 dark:border-white/10 px-3 py-0.5 text-[11px] text-gray-700 dark:text-gray-300">
                   Tap devices to select, then send
                 </span>
               </div>
@@ -950,7 +959,7 @@ const ConnectScreen: FC<Props> = ({
                           )}
                         </div>
 
-                        <span className="mt-2 px-2.5 py-0.5 rounded-full bg-white/75 dark:bg-gray-900/75 backdrop-blur-md border border-white/70 dark:border-white/15 text-[11px] font-medium text-gray-900 dark:text-gray-100 max-w-[116px] sm:max-w-[140px] truncate shadow-sm transition-transform duration-150 group-hover:scale-105">
+                        <span className="mt-2 px-2.5 py-0.5 rounded-full bg-white/90 dark:bg-gray-900/90 border border-white/70 dark:border-white/15 text-[11px] font-medium text-gray-900 dark:text-gray-100 max-w-[116px] sm:max-w-[140px] truncate shadow-sm transition-transform duration-150 group-hover:scale-105">
                           {peer.nickname}
                         </span>
                       </button>
@@ -993,7 +1002,7 @@ const ConnectScreen: FC<Props> = ({
         /* Accessible Glass Grid View */
         <div key="list-view" className="animate-fade-slide-up relative z-20 mt-3">
           {nearbyPeers.length === 0 ? (
-            <div className="rounded-xl border border-white/65 dark:border-white/10 bg-white/55 dark:bg-gray-900/55 backdrop-blur-xl py-8 px-4 text-center shadow-sm">
+            <div className="rounded-xl border border-white/65 dark:border-white/10 bg-white/75 dark:bg-gray-900/75 backdrop-blur-md py-8 px-4 text-center shadow-sm">
               <p className="text-sm text-gray-700 dark:text-gray-300 font-light">
                 Waiting for other devices to come online...
               </p>
@@ -1021,14 +1030,14 @@ const ConnectScreen: FC<Props> = ({
                   <div
                     key={peer.id}
                     style={{ animationDelay: `${Math.min(idx * 35, 280)}ms` }}
-                    className={`animate-fade-slide-up relative flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+                    className={`animate-fade-slide-up relative flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
                       isSelected
-                        ? "border-blue-600/80 dark:border-blue-400/80 bg-blue-100/70 dark:bg-blue-950/65 shadow-sm"
+                        ? "border-blue-600/80 dark:border-blue-400/80 bg-blue-100/85 dark:bg-blue-950/80 shadow-sm"
                         : isBusyTransfer
-                        ? "border-emerald-500/80 dark:border-emerald-500/60 bg-white/70 dark:bg-gray-900/65 shadow-sm"
+                        ? "border-emerald-500/80 dark:border-emerald-500/60 bg-white/85 dark:bg-gray-900/80 shadow-sm"
                         : hasStagedFiles
-                        ? "border-blue-400/60 dark:border-blue-700/60 bg-white/65 dark:bg-gray-900/60 hover:border-blue-600 dark:hover:border-blue-500 hover:bg-blue-50/75 dark:hover:bg-blue-950/50 shadow-sm"
-                        : "border-white/65 dark:border-white/10 bg-white/55 dark:bg-gray-900/55 hover:bg-white/75 dark:hover:bg-gray-900/75 shadow-sm"
+                        ? "border-blue-400/60 dark:border-blue-700/60 bg-white/85 dark:bg-gray-900/80 hover:border-blue-600 dark:hover:border-blue-500 hover:bg-blue-50/90 dark:hover:bg-blue-950/65 shadow-sm"
+                        : "border-white/65 dark:border-white/10 bg-white/80 dark:bg-gray-900/75 hover:bg-white/95 dark:hover:bg-gray-900/90 shadow-sm"
                     }`}
                   >
                     <button

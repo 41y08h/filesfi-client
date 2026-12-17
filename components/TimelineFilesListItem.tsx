@@ -78,7 +78,7 @@ const TimelineFilesListItem: FC<Props> = ({
     file.status === "transferring" || file.status === "paused";
 
   return (
-    <div className="animate-fade-slide-up w-full border border-white/70 dark:border-white/10 shadow-sm hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 rounded-xl bg-white/65 dark:bg-gray-800/55 backdrop-blur-md mb-2.5 overflow-hidden">
+    <div className="animate-fade-slide-up w-full border border-white/70 dark:border-white/10 shadow-sm hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 rounded-xl bg-white/85 dark:bg-gray-800/85 mb-2.5 overflow-hidden">
       <div className="flex justify-between items-center gap-3 p-3.5 border-b border-black/5 dark:border-white/10">
         {isSelectable && (
           <input

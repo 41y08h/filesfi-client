@@ -7,7 +7,7 @@ const Navbar: FC = () => {
   const { theme, toggleTheme } = useTheme();
 
   return (
-    <nav className="sticky top-0 z-30 w-full h-14 px-4 sm:px-6 lg:px-8 font-light bg-gray-900/80 dark:bg-gray-950/75 backdrop-blur-xl text-white border-b border-white/15 dark:border-white/10 shadow-sm">
+    <nav className="sticky top-0 z-30 w-full h-14 px-4 sm:px-6 lg:px-8 font-light bg-gray-900/85 dark:bg-gray-950/85 backdrop-blur-md text-white border-b border-white/15 dark:border-white/10 shadow-sm">
       <ul className="max-w-[1440px] mx-auto flex items-center justify-between h-full">
         <li>
           <Link href="/" className="group flex items-center">

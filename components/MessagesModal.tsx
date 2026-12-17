@@ -186,10 +186,7 @@ const MessagesModal: FC<Props> = ({
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-[2px]"
-            aria-hidden="true"
-          />
+          <div className="fixed inset-0 bg-black/80" aria-hidden="true" />
         </TransitionChild>
 
         <div className="fixed inset-0">
@@ -203,7 +200,7 @@ const MessagesModal: FC<Props> = ({
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-[0.985]"
             >
-              <DialogPanel className="bg-gray-100/95 dark:bg-gray-950/95 backdrop-blur-xl dark:text-gray-100 w-full h-full flex flex-col overflow-hidden">
+              <DialogPanel className="bg-gray-100 dark:bg-gray-950 dark:text-gray-100 w-full h-full flex flex-col overflow-hidden">
                 <div className="px-4 py-3 sm:px-6 bg-gray-900 dark:bg-gray-950 text-white border-b border-white/10 flex-shrink-0">
                   <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">

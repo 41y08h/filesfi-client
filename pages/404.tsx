@@ -10,7 +10,7 @@ export default function Custom404() {
         path="/404"
         noindex
       />
-      <div className="animate-fade-slide-up max-w-md w-full rounded-2xl bg-white/65 dark:bg-gray-900/60 backdrop-blur-xl border border-white/65 dark:border-white/10 p-6 sm:p-8 text-center shadow-xl">
+      <div className="animate-fade-slide-up max-w-md w-full rounded-2xl bg-white/75 dark:bg-gray-900/75 backdrop-blur-md border border-white/65 dark:border-white/10 p-6 sm:p-8 text-center shadow-xl">
         <p className="text-xs font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
           404
         </p>

@@ -39,8 +39,8 @@ const StagedFilesTray: FC<Props> = ({
 
   return (
     <div className="relative z-20">
-      <div className="animate-fade-slide-up bg-white/60 dark:bg-gray-900/55 backdrop-blur-xl border border-white/65 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_8px_32px_rgba(0,0,0,0.08)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-gray-900/75 dark:bg-gray-950/75 backdrop-blur-md text-white border-b border-white/10">
+      <div className="animate-fade-slide-up bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border border-white/65 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.08)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-gray-900/90 dark:bg-gray-950/90 text-white border-b border-white/10">
           <div className="flex items-center gap-2 min-w-0">
             <PackageCheck className="w-4 h-4 flex-shrink-0" />
             <span className="text-xs sm:text-sm font-light tabular-nums truncate">

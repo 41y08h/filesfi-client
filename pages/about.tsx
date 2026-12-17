@@ -9,7 +9,7 @@ export default function About() {
         description="Learn how FilesFi transfers files, folders, and instant messages directly between browsers over WebRTC without storing data on any server."
         path="/about"
       />
-      <article className="animate-fade-slide-up flex flex-col max-w-xl mx-auto rounded-2xl bg-white/65 dark:bg-gray-900/60 backdrop-blur-xl border border-white/65 dark:border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.08)] p-6 sm:p-8">
+      <article className="animate-fade-slide-up flex flex-col max-w-xl mx-auto rounded-2xl bg-white/75 dark:bg-gray-900/75 backdrop-blur-md border border-white/65 dark:border-white/10 shadow-[0_12px_36px_rgba(0,0,0,0.08)] p-6 sm:p-8">
         <h1 className="text-center font-bold text-2xl">
           About the Project
         </h1>

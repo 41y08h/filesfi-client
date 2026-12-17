@@ -109,10 +109,7 @@ const QuickMessageModal: FC<Props> = ({
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-[2px]"
-            aria-hidden="true"
-          />
+          <div className="fixed inset-0 bg-black/80" aria-hidden="true" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-y-auto">

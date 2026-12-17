@@ -149,10 +149,10 @@ const FileInput: FC<Props> = ({
       onDrop={handleDrop}
       className={`border border-dashed text-gray-900 dark:text-gray-100 flex-1 min-w-0 ${
         compact ? "min-h-[86px]" : "min-h-[116px]"
-      } overflow-hidden rounded-xl flex flex-col justify-center items-center relative backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] transition-all duration-200 ease-out ${
+      } overflow-hidden rounded-xl flex flex-col justify-center items-center relative backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,0.08)] transition-all duration-200 ease-out ${
         isDragging
-          ? "border-blue-600 dark:border-blue-400 bg-blue-50/75 dark:bg-blue-950/60 scale-[1.01] shadow-xl"
-          : "border-gray-400/55 dark:border-white/20 bg-white/55 dark:bg-gray-900/55 hover:border-blue-500/60 dark:hover:border-blue-400/50"
+          ? "border-blue-600 dark:border-blue-400 bg-blue-50/85 dark:bg-blue-950/75 scale-[1.01] shadow-xl"
+          : "border-gray-400/55 dark:border-white/20 bg-white/70 dark:bg-gray-900/70 hover:border-blue-500/60 dark:hover:border-blue-400/50"
       }`}
     >
       <div

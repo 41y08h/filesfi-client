@@ -89,11 +89,8 @@ html.dark {
   100% {
     transform: translate3d(0px, 0px, 0px);
   }
-  33% {
-    transform: translate3d(5px, -6px, 0px);
-  }
-  66% {
-    transform: translate3d(-4px, -2px, 0px);
+  50% {
+    transform: translate3d(4px, -5px, 0px);
   }
 }
 
@@ -102,33 +99,8 @@ html.dark {
   100% {
     transform: translate3d(0px, 0px, 0px);
   }
-  33% {
-    transform: translate3d(-5px, 5px, 0px);
-  }
-  66% {
-    transform: translate3d(4px, 3px, 0px);
-  }
-}
-
-@keyframes filesfiAuroraFloat {
-  0%,
-  100% {
-    transform: translate(-50%, -50%) scale(1);
-    opacity: 0.72;
-  }
   50% {
-    transform: translate(-47%, -53%) scale(1.08);
-    opacity: 0.95;
-  }
-}
-
-@keyframes filesfiHubGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.3), 0 12px 28px -6px rgba(0, 0, 0, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 10px rgba(37, 99, 235, 0), 0 12px 32px -4px rgba(37, 99, 235, 0.4);
+    transform: translate3d(-4px, 4px, 0px);
   }
 }
 
@@ -218,22 +190,21 @@ html.dark {
 
   .animate-drift-a {
     animation: filesfiOrbitDriftA 7.2s ease-in-out infinite;
+    will-change: transform;
   }
 
   .animate-drift-b {
     animation: filesfiOrbitDriftB 8.1s ease-in-out infinite;
-  }
-
-  .animate-aurora-float {
-    animation: filesfiAuroraFloat 12s ease-in-out infinite;
+    will-change: transform;
   }
 
   .animate-hub-glow {
-    animation: filesfiHubGlow 2.8s ease-in-out infinite;
+    box-shadow: 0 0 22px rgba(37, 99, 235, 0.28), 0 10px 24px -6px rgba(0, 0, 0, 0.32);
   }
 
   .animate-ping-soft {
     animation: filesfiPingSoft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+    will-change: transform, opacity;
   }
 
   .animate-dash-flow {
@@ -281,8 +252,6 @@ html.dark {
   .animate-msg-down,
   .animate-drift-a,
   .animate-drift-b,
-  .animate-aurora-float,
-  .animate-hub-glow,
   .animate-ping-soft,
   .animate-dash-flow,
   .animate-node-float,
