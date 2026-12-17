@@ -117,6 +117,8 @@ const MediaPreviewModal: FC<Props> = ({
   const [failedImageId, setFailedImageId] = useState<string | null>(null);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const activeThumbRef = useRef<HTMLButtonElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
@@ -257,6 +259,24 @@ const MediaPreviewModal: FC<Props> = ({
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.key === " " || e.code === "Space") &&
+        (previewKind === "video" || previewKind === "audio")
+      ) {
+        const mediaEl =
+          previewKind === "video" ? videoRef.current : audioRef.current;
+        if (mediaEl) {
+          if (document.activeElement === mediaEl) return;
+          e.preventDefault();
+          if (mediaEl.paused) {
+            void mediaEl.play().catch(() => {});
+          } else {
+            mediaEl.pause();
+          }
+          return;
+        }
+      }
+
       if (e.key === "ArrowLeft" && hasMultiple) {
         e.preventDefault();
         goPrev();
@@ -516,7 +536,9 @@ const MediaPreviewModal: FC<Props> = ({
             >
               <DialogPanel
                 ref={panelRef}
-                className="relative flex flex-col w-full h-full bg-black text-gray-100 overflow-hidden"
+                tabIndex={-1}
+                data-autofocus
+                className="relative flex flex-col w-full h-full bg-black text-gray-100 overflow-hidden focus:outline-none"
               >
                 {/* Floating Show-Controls pill when Chrome is hidden */}
                 {!showChrome && (
@@ -667,8 +689,6 @@ const MediaPreviewModal: FC<Props> = ({
                       {file?.canSave && onSave && (
                         <button
                           type="button"
-                          autoFocus
-                          data-autofocus
                           onClick={() => onSave(file.id)}
                           title="Save file (S)"
                           className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 px-3 py-1.5 rounded-lg text-xs text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
@@ -681,8 +701,6 @@ const MediaPreviewModal: FC<Props> = ({
                       <button
                         type="button"
                         aria-label="Close preview"
-                        autoFocus={!file?.canSave}
-                        data-autofocus={!file?.canSave ? true : undefined}
                         onClick={handleClose}
                         title="Close (Esc)"
                         className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -792,6 +810,7 @@ const MediaPreviewModal: FC<Props> = ({
                         ))}
                       {previewKind === "video" && (
                         <video
+                          ref={videoRef}
                           src={file.previewUrl}
                           controls
                           playsInline
@@ -801,6 +820,7 @@ const MediaPreviewModal: FC<Props> = ({
                       {previewKind === "audio" && (
                         <div className="w-full max-w-lg p-6 bg-gray-900 rounded-xl border border-white/15">
                           <audio
+                            ref={audioRef}
                             src={file.previewUrl}
                             controls
                             className="w-full"
