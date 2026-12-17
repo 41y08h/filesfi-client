@@ -3,15 +3,15 @@ import Image from "next/image";
 
 export default function About() {
   return (
-    <div className="p-8 pb-16">
+    <div className="p-4 sm:p-8 pb-16">
       <Head>
         <title>About the project - FilesFi</title>
       </Head>
-      <article className="flex flex-col max-w-xl mx-auto">
-        <h1 className="text-center font-bold text-2xl mt-4">
+      <article className="animate-fade-slide-up flex flex-col max-w-xl mx-auto rounded-2xl bg-white/65 dark:bg-gray-900/60 backdrop-blur-xl border border-white/65 dark:border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.08)] p-6 sm:p-8">
+        <h1 className="text-center font-bold text-2xl">
           About the Project
         </h1>
-        <div className="bg-white dark:bg-gray-800 dark:border dark:border-gray-700 w-full mt-8 flex justify-center p-4 rounded-lg">
+        <div className="bg-white/80 dark:bg-gray-800/75 border border-white/70 dark:border-gray-700/70 w-full mt-6 flex justify-center p-4 rounded-xl">
           <div className="w-full h-64 relative">
             <Image
               src="/webrtc.gif"

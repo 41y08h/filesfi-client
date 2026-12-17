@@ -26,7 +26,7 @@ export interface ICallAnsweredPayload {
 export interface PeerActivity {
   peerId: number;
   nickname: string;
-  phase: "connecting" | "active";
+  phase: "connecting" | "active" | "standby";
 }
 
 export type TransferDirection = "up" | "down";

@@ -78,8 +78,8 @@ const TimelineFilesListItem: FC<Props> = ({
     file.status === "transferring" || file.status === "paused";
 
   return (
-    <div className="animate-fade-slide-up w-full border border-gray-300 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow rounded-lg bg-slate-100 dark:bg-gray-800 mb-2.5 overflow-hidden">
-      <div className="flex justify-between items-center gap-3 p-3.5 border-b border-gray-200 dark:border-gray-700">
+    <div className="animate-fade-slide-up w-full border border-white/70 dark:border-white/10 shadow-sm hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 rounded-xl bg-white/65 dark:bg-gray-800/55 backdrop-blur-md mb-2.5 overflow-hidden">
+      <div className="flex justify-between items-center gap-3 p-3.5 border-b border-black/5 dark:border-white/10">
         {isSelectable && (
           <input
             type="checkbox"
@@ -141,7 +141,7 @@ const TimelineFilesListItem: FC<Props> = ({
             {file.status === "completed" && file.integrity === "verified" && (
               <span
                 title="SHA-256 verified"
-                className="text-green-700 dark:text-emerald-400 flex-shrink-0"
+                className="animate-scale-pop text-green-700 dark:text-emerald-400 flex-shrink-0"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
               </span>
@@ -149,7 +149,7 @@ const TimelineFilesListItem: FC<Props> = ({
             {file.status === "completed" && file.integrity === "mismatch" && (
               <span
                 title="Checksum mismatch"
-                className="text-amber-600 dark:text-amber-400 flex-shrink-0"
+                className="animate-scale-pop text-amber-600 dark:text-amber-400 flex-shrink-0"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
               </span>
@@ -178,17 +178,24 @@ const TimelineFilesListItem: FC<Props> = ({
       >
         {isActiveProgress && (
           <div
-            className={`h-full transition-[width] duration-150 ease-out ${
+            className={`relative h-full transition-[width] duration-150 ease-out overflow-hidden ${
               file.status === "paused"
                 ? "bg-amber-600 dark:bg-amber-500"
                 : "bg-blue-800 dark:bg-blue-500"
             }`}
             style={{ width: `${roundedProgress}%` }}
-          />
+          >
+            {file.status === "transferring" && (
+              <div
+                aria-hidden="true"
+                className="animate-progress-shimmer absolute inset-0"
+              />
+            )}
+          </div>
         )}
       </div>
 
-      <div className="px-3 flex justify-between items-center gap-3 bg-gray-200 dark:bg-gray-900/70 h-9">
+      <div className="px-3 flex justify-between items-center gap-3 bg-black/[0.04] dark:bg-gray-950/45 h-9">
         <small className="text-gray-700 dark:text-gray-300 min-w-0 flex-1 truncate tabular-nums">
           {statusText()}
         </small>
@@ -201,7 +208,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 onClick={() => onPause(file.id)}
                 aria-label={`Pause ${file.name}`}
                 title="Pause"
-                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="pressable p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Pause className="w-4 h-4" />
               </button>
@@ -212,7 +219,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 }
                 aria-label={`Cancel ${file.name}`}
                 title="Cancel"
-                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-red-700 dark:hover:text-red-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                className="pressable p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-red-700 dark:hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 <XCircle className="w-4 h-4" />
               </button>
@@ -226,7 +233,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 onClick={() => onResume(file.id)}
                 aria-label={`Resume ${file.name}`}
                 title="Resume"
-                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="pressable p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-blue-800 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <Play className="w-4 h-4" />
               </button>
@@ -237,7 +244,7 @@ const TimelineFilesListItem: FC<Props> = ({
                 }
                 aria-label={`Cancel ${file.name}`}
                 title="Cancel"
-                className="p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-red-700 dark:hover:text-red-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                className="pressable p-1.5 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-300/60 dark:hover:bg-gray-800 hover:text-red-700 dark:hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
               >
                 <XCircle className="w-4 h-4" />
               </button>

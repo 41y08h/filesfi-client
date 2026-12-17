@@ -144,3 +144,107 @@ export class IncrementalSha256 {
     this.state[7] = (this.state[7] + h) >>> 0;
   }
 }
+
+let sharedHashWorker: Worker | null = null;
+let hashWorkerFailed = false;
+let nextHashStreamId = 1;
+const pendingDigests = new Map<
+  number,
+  { resolve: (hex: string) => void; reject: (err: Error) => void }
+>();
+
+function getHashWorker(): Worker | null {
+  if (hashWorkerFailed || typeof Worker === "undefined") {
+    return null;
+  }
+  if (!sharedHashWorker) {
+    try {
+      const worker = new Worker("/hash-worker.js");
+      worker.addEventListener("message", (event: MessageEvent) => {
+        const { type, id, hex } = event.data || {};
+        if (type === "digest" && typeof id === "number") {
+          const pending = pendingDigests.get(id);
+          if (pending) {
+            pendingDigests.delete(id);
+            pending.resolve(hex);
+          }
+        }
+      });
+      worker.addEventListener("error", () => {
+        hashWorkerFailed = true;
+        sharedHashWorker = null;
+        pendingDigests.forEach((p) =>
+          p.reject(new Error("Hash worker failed"))
+        );
+        pendingDigests.clear();
+      });
+      sharedHashWorker = worker;
+    } catch {
+      hashWorkerFailed = true;
+      return null;
+    }
+  }
+  return sharedHashWorker;
+}
+
+/**
+ * Worker-offloaded incremental SHA-256 hasher that keeps pure-JS hashing
+ * off the main WebRTC/UI thread, with transparent synchronous fallback.
+ */
+export class AsyncSha256 {
+  private readonly id: number | null;
+  private readonly fallback: IncrementalSha256 | null;
+  private digested = false;
+
+  constructor() {
+    const worker = getHashWorker();
+    if (worker) {
+      this.id = nextHashStreamId++;
+      this.fallback = null;
+      worker.postMessage({ type: "init", id: this.id });
+    } else {
+      this.id = null;
+      this.fallback = new IncrementalSha256();
+    }
+  }
+
+  update(chunk: Uint8Array): void {
+    if (chunk.byteLength === 0 || this.digested) return;
+    const worker = this.id !== null ? getHashWorker() : null;
+    if (worker && this.id !== null) {
+      const copy = new Uint8Array(chunk.byteLength);
+      copy.set(chunk);
+      worker.postMessage(
+        { type: "update", id: this.id, chunk: copy.buffer },
+        [copy.buffer]
+      );
+      return;
+    }
+    this.fallback?.update(chunk);
+  }
+
+  digestHex(): Promise<string> {
+    if (this.fallback) {
+      this.digested = true;
+      return Promise.resolve(this.fallback.digestHex());
+    }
+    const worker = getHashWorker();
+    if (!worker || this.id === null) {
+      return Promise.resolve(new IncrementalSha256().digestHex());
+    }
+    const streamId = this.id;
+    this.digested = true;
+    return new Promise((resolve, reject) => {
+      pendingDigests.set(streamId, { resolve, reject });
+      worker.postMessage({ type: "digest", id: streamId });
+    });
+  }
+
+  dispose(): void {
+    if (this.id !== null && !this.digested) {
+      this.digested = true;
+      pendingDigests.delete(this.id);
+      getHashWorker()?.postMessage({ type: "dispose", id: this.id });
+    }
+  }
+}

@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Camera, ClipboardPaste, FileUp, FolderUp } from "lucide-react";
+import { ClipboardPaste, FileUp, FolderUp, UploadCloud } from "lucide-react";
 import toast from "react-hot-toast";
 import { SelectedFileEntry } from "../interfaces/call";
 import {
@@ -18,7 +18,6 @@ import {
 interface Props {
   onSelect: (entries: SelectedFileEntry[]) => void;
   onPasteText?: (text: string) => void;
-  onOpenCapture?: () => void;
   onPickFiles?: () => void;
   onPickFolder?: () => void;
   compact?: boolean;
@@ -28,7 +27,6 @@ interface Props {
 const FileInput: FC<Props> = ({
   onSelect,
   onPasteText,
-  onOpenCapture,
   onPickFiles,
   onPickFolder,
   compact = false,
@@ -37,7 +35,6 @@ const FileInput: FC<Props> = ({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeInputRef = useRef<HTMLInputElement | null>(null);
   const handledListsRef = useRef<WeakSet<FileList>>(new WeakSet());
@@ -150,36 +147,37 @@ const FileInput: FC<Props> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      style={{
-        backgroundImage: "url(/trees.webp)",
-        backgroundPosition: "center bottom",
-        backgroundSize: "cover",
-        backgroundColor: "#cecdcd",
-      }}
-      className={`border border-gray-300 dark:border-gray-700 text-white flex-1 min-w-0 ${
-        compact ? "min-h-[92px]" : "min-h-[126px]"
-      } overflow-hidden rounded-lg flex flex-col justify-center items-center relative ${
-        isDragging ? "ring-2 ring-blue-800 dark:ring-blue-500" : ""
+      className={`border border-dashed text-gray-900 dark:text-gray-100 flex-1 min-w-0 ${
+        compact ? "min-h-[86px]" : "min-h-[116px]"
+      } overflow-hidden rounded-xl flex flex-col justify-center items-center relative backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.08)] transition-all duration-200 ease-out ${
+        isDragging
+          ? "border-blue-600 dark:border-blue-400 bg-blue-50/75 dark:bg-blue-950/60 scale-[1.01] shadow-xl"
+          : "border-gray-400/55 dark:border-white/20 bg-white/55 dark:bg-gray-900/55 hover:border-blue-500/60 dark:hover:border-blue-400/50"
       }`}
     >
-      {/* Absolute inset-0 guarantees full height coverage even when parent uses min-height in flex-col on Android */}
-      <div
-        aria-hidden="true"
-        className={`absolute inset-0 pointer-events-none transition-colors ${
-          isDragging ? "bg-black/60" : "bg-black/40 dark:bg-black/50"
-        }`}
-      />
-
       <div
         className={`relative z-10 w-full ${
-          compact ? "py-3.5 px-3" : "py-6 px-4"
+          compact ? "py-3 px-3" : "py-4 px-4"
         } flex flex-col items-center justify-center text-center`}
       >
-        <p className="text-sm font-medium drop-shadow-sm">
-          {isDragging
-            ? "Release files here"
-            : label || "Select or drop files here"}
-        </p>
+        <div className="flex items-center gap-2">
+          <UploadCloud
+            className={`w-4 h-4 transition-transform duration-200 ${
+              isDragging
+                ? "scale-110 text-blue-700 dark:text-blue-300"
+                : "text-blue-800 dark:text-blue-400"
+            }`}
+          />
+          <p
+            className={`text-sm font-medium transition-transform duration-200 ${
+              isDragging ? "scale-105 text-blue-800 dark:text-blue-200" : ""
+            }`}
+          >
+            {isDragging
+              ? "Release files here"
+              : label || "Drop files or choose"}
+          </p>
+        </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
           <button
@@ -187,9 +185,9 @@ const FileInput: FC<Props> = ({
             onClick={() =>
               onPickFiles ? onPickFiles() : openPicker(fileInputRef.current)
             }
-            className="inline-flex items-center gap-1.5 bg-gray-900/90 hover:bg-gray-900 text-white px-3 py-1.5 rounded-md text-xs transition"
+            className="pressable group inline-flex items-center gap-1.5 bg-blue-800 hover:bg-blue-900 dark:bg-blue-600 dark:hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-medium shadow-sm"
           >
-            <FileUp className="w-3.5 h-3.5" />
+            <FileUp className="w-3.5 h-3.5 transition-transform duration-150 group-hover:-translate-y-0.5" />
             Files
           </button>
           <button
@@ -197,30 +195,20 @@ const FileInput: FC<Props> = ({
             onClick={() =>
               onPickFolder ? onPickFolder() : openPicker(folderInputRef.current)
             }
-            className="inline-flex items-center gap-1.5 bg-white/90 hover:bg-white text-gray-900 px-3 py-1.5 rounded-md text-xs font-medium transition"
+            className="pressable group inline-flex items-center gap-1.5 bg-white/80 hover:bg-white dark:bg-gray-800/80 dark:hover:bg-gray-800 border border-black/10 dark:border-white/15 text-gray-800 dark:text-gray-100 px-3 py-1.5 rounded-lg text-xs font-medium shadow-sm"
           >
-            <FolderUp className="w-3.5 h-3.5" />
+            <FolderUp className="w-3.5 h-3.5 transition-transform duration-150 group-hover:-translate-y-0.5" />
             Folder
           </button>
           <button
             type="button"
             onClick={() => void handlePasteClipboard()}
             title="Paste image or text from clipboard"
-            className="inline-flex items-center gap-1.5 bg-white/90 hover:bg-white text-gray-900 px-3 py-1.5 rounded-md text-xs font-medium transition"
+            className="pressable group inline-flex items-center gap-1.5 bg-white/80 hover:bg-white dark:bg-gray-800/80 dark:hover:bg-gray-800 border border-black/10 dark:border-white/15 text-gray-800 dark:text-gray-100 px-3 py-1.5 rounded-lg text-xs font-medium shadow-sm"
           >
-            <ClipboardPaste className="w-3.5 h-3.5" />
+            <ClipboardPaste className="w-3.5 h-3.5 transition-transform duration-150 group-hover:-translate-y-0.5" />
             Paste
           </button>
-          {onOpenCapture && (
-            <button
-              type="button"
-              onClick={onOpenCapture}
-              className="inline-flex items-center gap-1.5 bg-blue-800/95 hover:bg-blue-900 dark:bg-blue-600/95 dark:hover:bg-blue-700 text-white px-3 py-1.5 rounded-md text-xs font-medium transition"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              Camera / Voice
-            </button>
-          )}
         </div>
       </div>
 
@@ -236,14 +224,6 @@ const FileInput: FC<Props> = ({
         type="file"
         multiple
         {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-        className="sr-only"
-        onChange={(e) => processInputFiles(e.target.files)}
-      />
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
         className="sr-only"
         onChange={(e) => processInputFiles(e.target.files)}
       />

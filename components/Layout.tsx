@@ -10,13 +10,13 @@ const Layout: FC<{ children: ReactNode }> = ({ children }) => {
   const { theme } = useTheme();
 
   return (
-    <div className="main relative">
+    <div className="main relative min-h-screen flex flex-col overflow-x-clip text-gray-900 dark:text-gray-100 transition-colors duration-200">
       <CobwebBg />
       <Head>
         <title>FilesFi - Share files with ease</title>
       </Head>
-      <div className="relative z-10 flex flex-col bg-gray-200 dark:bg-gray-900 text-gray-900 dark:text-gray-100 min-h-screen max-w-5xl mx-auto shadow-md dark:border-x dark:border-gray-800 transition-colors duration-200">
-        <Navbar />
+      <Navbar />
+      <div className="relative z-10 flex-1 flex flex-col w-full max-w-[1440px] mx-auto">
         {children}
       </div>
       <IncomingCallModal />

@@ -16,28 +16,31 @@ import {
   FolderCheck,
   FolderInput,
   Loader2,
+  MessageSquare,
   Search,
+  SlidersHorizontal,
   Square,
   Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { SelectedFileEntry } from "../interfaces/call";
+import { NearbyPeer, SelectedFileEntry } from "../interfaces/call";
 import { useWebRTC } from "../providers/WebRTCProvider";
+import { useWebSocket } from "../providers/WebSocketProvider";
 import {
   extractFilesFromDataTransfer,
   normalizeClipboardFiles,
   normalizeSelectedFiles,
 } from "../utils/fileUtils";
-import CaptureModal from "./CaptureModal";
 import ConnectScreen from "./ConnectScreen";
 import FileInput from "./FileInput";
 import MediaPreviewModal, {
   PreviewableItem,
   timelineToPreviewItem,
 } from "./MediaPreviewModal";
-import PeerMessagesPanel from "./PeerMessagesPanel";
+import MessagesModal from "./MessagesModal";
+import QuickMessageModal from "./QuickMessageModal";
 import StagedFilesTray from "./StagedFilesTray";
 import TimelineFilesListItem from "./TimelineFilesListItem";
 
@@ -45,6 +48,7 @@ const DEFAULT_TITLE = "FilesFi - Share files with ease";
 
 const Home: FC = () => {
   const router = useRouter();
+  const { nearbyPeers } = useWebSocket();
   const {
     signalingState,
     peerActivities,
@@ -70,6 +74,7 @@ const Home: FC = () => {
     pickDownloadDirectory,
     clearDownloadDirectory,
     sendToPeers,
+    sendInstantMessages,
     sendFiles,
     saveFile,
     saveFiles,
@@ -83,18 +88,29 @@ const Home: FC = () => {
     sendMessage,
   } = useWebRTC();
 
-  const [noteText, setNoteText] = useState("");
-  const [isCaptureOpen, setIsCaptureOpen] = useState(false);
+  const [messageDraft, setMessageDraft] = useState("");
+  const [seenIncomingCount, setSeenIncomingCount] = useState(0);
+  const [quickMessageTargets, setQuickMessageTargets] = useState<NearbyPeer[]>(
+    []
+  );
   const [previewState, setPreviewState] = useState<{
     source: "timeline" | "staged";
     id: string;
   } | null>(null);
   const [isWindowDragging, setIsWindowDragging] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
+  const incomingMessageCount = useMemo(
+    () => messages.filter((m) => m.direction === "down").length,
+    [messages]
+  );
+
   const dragDepthRef = useRef(0);
   const sharedCheckedRef = useRef(false);
+  const openedMessagesViaPushRef = useRef(false);
+  const incomingMessageCountRef = useRef(incomingMessageCount);
   const instantSendRef = useRef(instantSend);
   const signalingStateRef = useRef(signalingState);
   const persistentFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -103,9 +119,25 @@ const Home: FC = () => {
   const handledPickerListsRef = useRef<WeakSet<FileList>>(new WeakSet());
 
   useEffect(() => {
+    incomingMessageCountRef.current = incomingMessageCount;
     instantSendRef.current = instantSend;
     signalingStateRef.current = signalingState;
   });
+
+  useEffect(() => {
+    const handleRouteChange = (url: string) => {
+      const hasMessagesParam = /[?&]messages=1(?:&|$)/.test(url);
+      if (!hasMessagesParam) {
+        openedMessagesViaPushRef.current = false;
+        setSeenIncomingCount(incomingMessageCountRef.current);
+      }
+    };
+
+    router.events.on("routeChangeComplete", handleRouteChange);
+    return () => {
+      router.events.off("routeChangeComplete", handleRouteChange);
+    };
+  }, [router.events]);
 
   const handleAddFiles = useCallback(
     (entries: SelectedFileEntry[]) => {
@@ -218,8 +250,8 @@ const Home: FC = () => {
           addStagedFiles(normalizeSelectedFiles(loadedFiles));
           toast.success(`Added ${loadedFiles.length} shared file(s) to send tray`);
         } else if (sharedText) {
-          setNoteText((prev) => (prev ? `${prev}\n${sharedText}` : sharedText));
-          toast("Added shared text — pick a recipient to send");
+          setMessageDraft((prev) => (prev ? `${prev}\n${sharedText}` : sharedText));
+          toast("Added shared text to Messages");
         }
       } catch {
         // Ignore share-target read errors
@@ -355,6 +387,46 @@ const Home: FC = () => {
     );
   }, [timelineFiles, searchQuery]);
 
+  const isMessagesOpen = router.isReady && router.query.messages === "1";
+
+  const unreadMessageCount = isMessagesOpen
+    ? 0
+    : Math.max(0, incomingMessageCount - seenIncomingCount);
+
+  const openMessagesDialog = () => {
+    setSeenIncomingCount(incomingMessageCount);
+    if (router.query.messages === "1") return;
+    openedMessagesViaPushRef.current = true;
+    void router.push(
+      {
+        pathname: router.pathname,
+        query: { ...router.query, messages: "1" },
+      },
+      undefined,
+      { shallow: true, scroll: false }
+    );
+  };
+
+  const closeMessagesDialog = () => {
+    setSeenIncomingCount(incomingMessageCount);
+    if (router.query.messages !== "1") return;
+    if (openedMessagesViaPushRef.current) {
+      openedMessagesViaPushRef.current = false;
+      router.back();
+      return;
+    }
+    const rest = { ...router.query };
+    delete rest.messages;
+    void router.replace(
+      {
+        pathname: router.pathname,
+        query: rest,
+      },
+      undefined,
+      { shallow: true, scroll: false }
+    );
+  };
+
   const activeSelectedIds = useMemo(() => {
     const valid = new Set(downloadableFiles.map((f) => f.id));
     return Array.from(selectedIds).filter((fid) => valid.has(fid));
@@ -364,61 +436,55 @@ const Home: FC = () => {
     (f) => f.status !== "transferring" && f.status !== "paused"
   );
 
-  const hasPayload = stagedFiles.length > 0 || noteText.trim().length > 0;
+  const hasStagedFiles = stagedFiles.length > 0;
   const activePeerCount = useMemo(
     () =>
       Object.values(peerActivities).filter((p) => p.phase === "active").length,
     [peerActivities]
   );
 
-  function handleSendToTargets(targetPeerIds: number[]) {
-    const trimmedNote = noteText.trim();
-    if (stagedFiles.length === 0 && !trimmedNote) {
-      toast("Select files or type a note first");
+  function handleSendFilesToTargets(targetPeerIds: number[]) {
+    if (stagedFiles.length === 0) {
+      toast("Select files first");
       return;
     }
 
     sendToPeers(targetPeerIds, {
       entries: stagedFiles,
-      message: trimmedNote || undefined,
       clearStagedOnConnect: true,
     });
-    if (!keepStagedAfterSend && trimmedNote) {
-      setNoteText("");
-    }
+  }
+
+  function handleSendNoteToTargets(targetPeerIds: number[], text: string) {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    sendInstantMessages(targetPeerIds, cleaned);
+  }
+
+  function handleSendNoteAsFileToTargets(targetPeerIds: number[], text: string) {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+    const txtFile = new File([cleaned], `note-${stamp}.txt`, {
+      type: "text/plain",
+    });
+    sendToPeers(targetPeerIds, {
+      entries: normalizeSelectedFiles([txtFile]),
+    });
   }
 
   function handleSendStaged() {
-    const trimmedNote = noteText.trim();
-    if (stagedFiles.length === 0 && !trimmedNote) return;
+    if (stagedFiles.length === 0) return;
 
-    if (stagedFiles.length > 0) {
-      sendFiles(stagedFiles);
-      if (!keepStagedAfterSend) {
-        clearStagedFiles();
-      }
-    }
-    if (trimmedNote) {
-      sendMessage(trimmedNote);
-      if (!keepStagedAfterSend) {
-        setNoteText("");
-      }
+    sendFiles(stagedFiles);
+    if (!keepStagedAfterSend) {
+      clearStagedFiles();
     }
     toast.success(
-      stagedFiles.length > 0
-        ? `Sending ${stagedFiles.length} staged ${
-            stagedFiles.length === 1 ? "file" : "files"
-          }...`
-        : "Message sent"
+      `Sending ${stagedFiles.length} staged ${
+        stagedFiles.length === 1 ? "file" : "files"
+      }...`
     );
-  }
-
-  function handleSendTextAsFile(text: string) {
-    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
-    const txtFile = new File([text], `note-${stamp}.txt`, {
-      type: "text/plain",
-    });
-    handleAddFiles(normalizeSelectedFiles([txtFile]));
   }
 
   function handleToggleSelect(fileId: string) {
@@ -464,11 +530,6 @@ const Home: FC = () => {
         className="sr-only"
         onChange={(e) => processPersistentInputFiles(e.target.files)}
       />
-      <CaptureModal
-        isOpen={isCaptureOpen}
-        onClose={() => setIsCaptureOpen(false)}
-        onCapture={handleAddFiles}
-      />
     </>
   );
 
@@ -502,13 +563,13 @@ const Home: FC = () => {
     : null;
 
   return (
-    <div className="px-4 py-5 sm:px-8 lg:px-20 md:py-8 flex-grow flex flex-col">
+    <div className="px-3 py-3 sm:px-6 sm:py-4 lg:px-8 lg:py-5 flex-grow flex flex-col">
       {persistentPickers}
 
       {isWindowDragging && (
-        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/40 border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
-          <div className="rounded-lg bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-xl flex items-center gap-3">
-            <UploadCloud className="w-5 h-5" />
+        <div className="animate-fade-slide-up fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-black/45 backdrop-blur-[2px] border-4 border-dashed border-blue-800 dark:border-blue-500 m-3 rounded-lg">
+          <div className="animate-scale-pop rounded-xl bg-gray-900 dark:bg-gray-800 dark:border dark:border-gray-700 text-white px-6 py-4 shadow-2xl flex items-center gap-3">
+            <UploadCloud className="w-5 h-5 animate-node-float text-blue-400" />
             <span className="text-sm font-medium">
               {activePeerCount > 0 && instantSend
                 ? "Drop files to send right away"
@@ -529,272 +590,338 @@ const Home: FC = () => {
         onShare={shareFile}
       />
 
-      {/* Unified Step 1: Select / Drop / Paste / Capture First */}
-      <div className="w-full flex">
-        <FileInput
-          onPickFiles={handlePickFiles}
-          onPickFolder={handlePickFolder}
-          onSelect={handleAddFiles}
-          onPasteText={(text) => {
-            if (activePeerCount > 0) {
-              sendMessage(text);
-              toast.success("Sent clipboard text");
-            } else {
-              setNoteText((prev) => (prev ? `${prev}\n${text}` : text));
-              toast.success("Added clipboard text — tap a device to send");
-            }
-          }}
-          onOpenCapture={() => setIsCaptureOpen(true)}
-        />
-      </div>
-
-      <StagedFilesTray
-        stagedFiles={stagedFiles}
-        noteText={noteText}
-        onChangeNoteText={setNoteText}
-        isBusy={false}
-        isConnected={activePeerCount > 0}
-        peerLabel={
-          activePeerCount > 1 ? `${activePeerCount} devices` : undefined
-        }
-        keepAfterSend={keepStagedAfterSend}
-        onToggleKeepAfterSend={setKeepStagedAfterSend}
-        onRemove={removeStagedFile}
-        onClear={clearStagedFiles}
-        onSend={handleSendStaged}
-        onPreviewStaged={(entry) =>
-          setPreviewState({ source: "staged", id: entry.id })
-        }
+      <MessagesModal
+        isOpen={isMessagesOpen}
+        onClose={closeMessagesDialog}
+        messages={messages}
+        onlinePeers={nearbyPeers}
+        draft={messageDraft}
+        onChangeDraft={setMessageDraft}
+        autoCopy={autoCopyMessages}
+        onToggleAutoCopy={setAutoCopyMessages}
+        onSendMessageToPeers={handleSendNoteToTargets}
+        onSendTextAsFileToPeers={handleSendNoteAsFileToTargets}
+        onClear={() => {
+          clearMessages();
+          setSeenIncomingCount(0);
+        }}
       />
 
-      {/* Visual Network Topology (always visible — handles single & multi-device sends) */}
-      <ConnectScreen
-        hasPayload={hasPayload}
-        onSendToPeers={handleSendToTargets}
+      <QuickMessageModal
+        key={quickMessageTargets.map((t) => t.id).join(",")}
+        targets={quickMessageTargets}
+        messages={messages}
+        initialDraft={messageDraft}
+        onClose={() => {
+          setQuickMessageTargets([]);
+          setSeenIncomingCount(incomingMessageCount);
+        }}
+        onSendNote={(targetIds, text) => {
+          handleSendNoteToTargets(targetIds, text);
+          setMessageDraft("");
+        }}
+        onSendNoteAsFile={(targetIds, text) => {
+          handleSendNoteAsFileToTargets(targetIds, text);
+          setMessageDraft("");
+        }}
       />
 
-      {/* Files List Card — visible during transfers and kept afterward until cleared */}
-      {(timelineFiles.length > 0 || activePeerCount > 0) && (
-        <div className="mt-4 md:mt-5 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg flex-1 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-gray-800 dark:bg-gray-950 dark:border-b dark:border-gray-700 text-white">
-          <div className="flex items-center min-w-0">
-            <Folder className="mr-2 w-4 h-4 text-white flex-shrink-0" />
-            <span className="text-base font-light">
-              Files
-              {timelineFiles.length > 0 && (
-                <span className="ml-1.5 text-xs text-gray-300 tabular-nums">
-                  ({timelineFiles.length})
-                </span>
-              )}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3 flex-shrink-0">
-            {downloadableFiles.length > 0 && (
-              <button
-                type="button"
-                disabled={isZipping}
-                onClick={() =>
-                  downloadFilesAsZip(
-                    activeSelectedIds.length > 0
-                      ? activeSelectedIds
-                      : undefined
-                  )
+      <div className="flex-1 flex flex-col gap-3.5 lg:grid lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-5 lg:items-start">
+        {/* Top-Right Files Picker & Staged Batch (1st on mobile, top-right on desktop) */}
+        <div className="order-1 relative z-20 flex flex-col gap-2.5 min-w-0 lg:col-start-8 lg:col-span-5 xl:col-start-9 xl:col-span-4 lg:row-start-1">
+          <div className="w-full flex">
+            <FileInput
+              compact={hasStagedFiles || timelineFiles.length > 0}
+              onPickFiles={handlePickFiles}
+              onPickFolder={handlePickFolder}
+              onSelect={handleAddFiles}
+              onPasteText={(text) => {
+                if (activePeerCount > 0) {
+                  sendMessage(text);
+                  toast.success("Sent clipboard text");
+                } else {
+                  setMessageDraft((prev) => (prev ? `${prev}\n${text}` : text));
+                  openMessagesDialog();
                 }
-                className="text-xs sm:text-sm inline-flex items-center hover:text-gray-200 disabled:opacity-60 transition whitespace-nowrap"
-              >
-                {isZipping ? (
-                  <Loader2 className="mr-1.5 w-4 h-4 animate-spin" />
-                ) : (
-                  <Archive className="mr-1.5 w-4 h-4" />
-                )}
-                <span>
-                  {activeSelectedIds.length > 0
-                    ? `ZIP (${activeSelectedIds.length})`
-                    : `Download ZIP (${downloadableFiles.length})`}
-                </span>
-              </button>
-            )}
+              }}
+            />
+          </div>
 
-            {hasFinishedItems && (
-              <button
-                type="button"
-                onClick={clearCompletedFiles}
-                className="text-xs inline-flex items-center text-gray-300 hover:text-white transition whitespace-nowrap"
-              >
-                <Trash2 className="mr-1 w-3.5 h-3.5" />
-                <span>Clear</span>
-              </button>
+          {/* Quiet Transfer Preferences & Messages Dialog Trigger */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-gray-600 dark:text-gray-400">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setShowOptions((prev) => !prev)}
+                  aria-expanded={showOptions}
+                  className="pressable inline-flex items-center gap-1.5 rounded-full bg-white/45 dark:bg-gray-900/45 backdrop-blur-md border border-white/60 dark:border-white/10 px-2.5 py-1 hover:text-gray-900 dark:hover:text-gray-100"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>Transfer options</span>
+                </button>
+
+                {instantSend && (
+                  <span className="rounded-full bg-blue-600/15 text-blue-800 dark:text-blue-300 px-2 py-0.5 font-medium">
+                    Instant
+                  </span>
+                )}
+                {downloadDirName && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-green-600/15 text-green-800 dark:text-green-300 px-2 py-0.5 max-w-[110px] truncate">
+                    <FolderCheck className="w-3 h-3 flex-shrink-0" />
+                    <span className="truncate">{downloadDirName}</span>
+                  </span>
+                )}
+              </div>
+
+              {(nearbyPeers.length > 0 || messages.length > 0) && (
+                <button
+                  type="button"
+                  onClick={openMessagesDialog}
+                  className="pressable relative inline-flex items-center gap-1.5 rounded-full bg-white/60 dark:bg-gray-900/60 backdrop-blur-md border border-white/65 dark:border-white/15 px-2.5 py-1 text-gray-800 dark:text-gray-200 hover:border-blue-500/60 dark:hover:border-blue-400/50 shadow-sm flex-shrink-0"
+                >
+                  <MessageSquare className="w-3 h-3 text-blue-700 dark:text-blue-400" />
+                  <span>Messages</span>
+                  {messages.length > 0 && (
+                    <span className="tabular-nums text-[10px] text-gray-500 dark:text-gray-400">
+                      ({messages.length})
+                    </span>
+                  )}
+                  {unreadMessageCount > 0 && (
+                    <span className="animate-scale-pop inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-blue-700 dark:bg-blue-500 text-white text-[10px] font-semibold tabular-nums">
+                      {unreadMessageCount}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {showOptions && (
+              <div className="animate-fade-slide-up rounded-xl bg-white/60 dark:bg-gray-900/60 backdrop-blur-xl border border-white/65 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-700 dark:text-gray-300 shadow-sm">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoSave}
+                      onChange={(e) => setAutoSave(e.target.checked)}
+                      className="rounded accent-blue-800 dark:accent-blue-500 cursor-pointer"
+                    />
+                    <span>Auto-save</span>
+                  </label>
+
+                  <label
+                    title="Send dropped, pasted, or picked files immediately"
+                    className="inline-flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={instantSend}
+                      onChange={(e) => setInstantSend(e.target.checked)}
+                      className="rounded accent-blue-800 dark:accent-blue-500 cursor-pointer"
+                    />
+                    <span>Instant send</span>
+                  </label>
+                </div>
+
+                {isDirectoryPickerSupported &&
+                  (downloadDirName ? (
+                    <button
+                      type="button"
+                      onClick={clearDownloadDirectory}
+                      className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-300 hover:text-red-600 dark:hover:text-red-400"
+                    >
+                      <X className="w-3 h-3" />
+                      <span>Clear folder</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={pickDownloadDirectory}
+                      className="inline-flex items-center gap-1 hover:text-blue-700 dark:hover:text-blue-400"
+                    >
+                      <FolderInput className="w-3.5 h-3.5" />
+                      <span>Save folder</span>
+                    </button>
+                  ))}
+              </div>
             )}
           </div>
+
+          <StagedFilesTray
+            stagedFiles={stagedFiles}
+            isBusy={false}
+            isConnected={activePeerCount > 0}
+            peerLabel={
+              activePeerCount > 1 ? `${activePeerCount} devices` : undefined
+            }
+            keepAfterSend={keepStagedAfterSend}
+            onToggleKeepAfterSend={setKeepStagedAfterSend}
+            onRemove={removeStagedFile}
+            onClear={clearStagedFiles}
+            onSend={handleSendStaged}
+            onPreviewStaged={(entry) =>
+              setPreviewState({ source: "staged", id: entry.id })
+            }
+          />
         </div>
 
-        {/* Dedicated Secondary Toolbar (steady height, avoids header wrapping) */}
-        <div className="px-3 py-1.5 bg-gray-200/80 dark:bg-gray-900/60 border-b border-gray-300 dark:border-gray-700 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-700 dark:text-gray-300 min-h-[2.25rem]">
-          <div className="flex items-center gap-3 flex-wrap">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-gray-900 dark:hover:text-gray-100">
-              <input
-                type="checkbox"
-                checked={autoSave}
-                onChange={(e) => setAutoSave(e.target.checked)}
-                className="rounded accent-blue-800 dark:accent-blue-500 cursor-pointer"
-              />
-              <span>Auto-save</span>
-            </label>
+        {/* Left Hero Network Space (2nd on mobile, full left column on desktop) */}
+        <div className="order-2 min-w-0 flex flex-col lg:col-start-1 lg:col-span-7 xl:col-start-1 xl:col-span-8 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-[4.75rem] lg:min-h-[calc(100vh-6.25rem)]">
+          <ConnectScreen
+            hasStagedFiles={hasStagedFiles}
+            onSendFilesToPeers={handleSendFilesToTargets}
+            onMessagePeers={(peers) => setQuickMessageTargets(peers)}
+          />
+        </div>
 
-            <label
-              title="Send dropped, pasted, or picked files immediately without asking for confirmation"
-              className="inline-flex items-center gap-1.5 cursor-pointer select-none hover:text-gray-900 dark:hover:text-gray-100"
-            >
-              <input
-                type="checkbox"
-                checked={instantSend}
-                onChange={(e) => setInstantSend(e.target.checked)}
-                className="rounded accent-blue-800 dark:accent-blue-500 cursor-pointer"
-              />
-              <span>Instant send</span>
-            </label>
-
-            {isDirectoryPickerSupported &&
-              (downloadDirName ? (
-                <span className="inline-flex items-center gap-1 rounded bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 px-2 py-0.5 text-gray-800 dark:text-gray-200">
-                  <FolderCheck className="w-3.5 h-3.5 text-green-700 dark:text-green-400 flex-shrink-0" />
-                  <span className="max-w-[110px] truncate">
-                    {downloadDirName}
+        {/* Bottom-Right Files & Messages (3rd on mobile, right below Picker on desktop) */}
+        <div className="order-3 relative z-20 flex flex-col gap-3.5 min-w-0 lg:col-start-8 lg:col-span-5 xl:col-start-9 xl:col-span-4 lg:row-start-2">
+          {/* Files List Card — only shown when transfers exist */}
+          {timelineFiles.length > 0 && (
+            <div className="animate-fade-slide-up relative z-20 bg-white/55 dark:bg-gray-900/55 backdrop-blur-xl border border-white/65 dark:border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.08)] rounded-xl flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-gray-900/75 dark:bg-gray-950/75 backdrop-blur-md border-b border-white/10 text-white">
+                <div className="flex items-center min-w-0">
+                  <Folder className="mr-2 w-4 h-4 text-white flex-shrink-0" />
+                  <span className="text-sm font-light">
+                    Files
+                    <span className="ml-1.5 text-xs text-gray-300 tabular-nums">
+                      ({timelineFiles.length})
+                    </span>
                   </span>
+                </div>
+
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  {downloadableFiles.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={isZipping}
+                      onClick={() =>
+                        downloadFilesAsZip(
+                          activeSelectedIds.length > 0
+                            ? activeSelectedIds
+                            : undefined
+                        )
+                      }
+                      className="text-xs inline-flex items-center hover:text-gray-200 disabled:opacity-60 transition whitespace-nowrap"
+                    >
+                      {isZipping ? (
+                        <Loader2 className="mr-1 w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Archive className="mr-1 w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {activeSelectedIds.length > 0
+                          ? `ZIP (${activeSelectedIds.length})`
+                          : `ZIP (${downloadableFiles.length})`}
+                      </span>
+                    </button>
+                  )}
+
+                  {hasFinishedItems && (
+                    <button
+                      type="button"
+                      onClick={clearCompletedFiles}
+                      className="text-xs inline-flex items-center text-gray-300 hover:text-white transition whitespace-nowrap"
+                    >
+                      <Trash2 className="mr-1 w-3.5 h-3.5" />
+                      <span>Clear</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {showSelection && (
+                <div className="px-3 py-1.5 bg-white/35 dark:bg-gray-950/40 border-b border-black/5 dark:border-white/10 flex items-center justify-between gap-2 text-xs text-gray-700 dark:text-gray-300">
                   <button
                     type="button"
-                    onClick={clearDownloadDirectory}
-                    aria-label="Stop saving directly to folder"
-                    className="text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    onClick={handleToggleSelectAll}
+                    className="inline-flex items-center gap-1 hover:text-gray-900 dark:hover:text-gray-100 transition whitespace-nowrap"
                   >
-                    <X className="w-3 h-3" />
+                    {allSelected ? (
+                      <CheckSquare className="w-3.5 h-3.5 text-blue-800 dark:text-blue-400" />
+                    ) : (
+                      <Square className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {activeSelectedIds.length > 0
+                        ? `${activeSelectedIds.length} selected`
+                        : "Select all"}
+                    </span>
                   </button>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={pickDownloadDirectory}
-                  title="Stream large incoming files straight to a folder on disk"
-                  className="inline-flex items-center gap-1 hover:text-gray-900 dark:hover:text-gray-100 transition whitespace-nowrap"
-                >
-                  <FolderInput className="w-3.5 h-3.5" />
-                  <span>Save folder</span>
-                </button>
-              ))}
-          </div>
 
-          {showSelection && (
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleToggleSelectAll}
-                className="inline-flex items-center gap-1 hover:text-gray-900 dark:hover:text-gray-100 transition whitespace-nowrap"
-              >
-                {allSelected ? (
-                  <CheckSquare className="w-3.5 h-3.5 text-blue-800 dark:text-blue-400" />
+                  {activeSelectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => saveFiles(activeSelectedIds)}
+                      className="inline-flex items-center gap-1 text-blue-800 dark:text-blue-400 hover:underline font-medium whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Save ({activeSelectedIds.length})</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {timelineFiles.length >= 6 && (
+                <div className="px-2.5 pt-2">
+                  <div className="flex items-center gap-2 bg-white/75 dark:bg-gray-900/75 border border-black/10 dark:border-white/10 rounded-md px-2.5 py-1.5">
+                    <Search className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400 flex-shrink-0" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search files..."
+                      aria-label="Search files"
+                      className="flex-1 text-xs bg-transparent text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none min-w-0"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        aria-label="Clear search"
+                        className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex-1 p-2.5 flex flex-col lg:max-h-[42vh] lg:overflow-y-auto">
+                {visibleFiles.length === 0 ? (
+                  <div className="flex-1 flex flex-col items-center justify-center py-8 text-gray-600 dark:text-gray-400 text-center">
+                    <FileX className="w-6 h-6" />
+                    <span className="mt-1.5 text-xs">No matching files</span>
+                  </div>
                 ) : (
-                  <Square className="w-3.5 h-3.5" />
+                  <div>
+                    {visibleFiles.map((file) => (
+                      <TimelineFilesListItem
+                        key={file.id}
+                        file={file}
+                        showSelect={showSelection}
+                        isSelected={selectedIds.has(file.id)}
+                        canShareFiles={canShareFiles}
+                        onToggleSelect={handleToggleSelect}
+                        onPause={pauseTransfer}
+                        onResume={resumeTransfer}
+                        onSave={saveFile}
+                        onShare={shareFile}
+                        onStopReceiving={stopReceivingFile}
+                        onStopSending={stopSendingFile}
+                        onPreview={(f) =>
+                          setPreviewState({ source: "timeline", id: f.id })
+                        }
+                      />
+                    ))}
+                  </div>
                 )}
-                <span>
-                  {activeSelectedIds.length > 0
-                    ? `${activeSelectedIds.length} selected`
-                    : "Select all"}
-                </span>
-              </button>
-
-              {activeSelectedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => saveFiles(activeSelectedIds)}
-                  className="inline-flex items-center gap-1 text-blue-800 dark:text-blue-400 hover:underline font-medium whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Save ({activeSelectedIds.length})</span>
-                </button>
-              )}
+              </div>
             </div>
           )}
         </div>
-
-        {timelineFiles.length >= 6 && (
-          <div className="px-2.5 pt-2">
-            <div className="flex items-center gap-2 bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-md px-2.5 py-1.5">
-              <Search className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400 flex-shrink-0" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search files..."
-                aria-label="Search files"
-                className="flex-1 text-xs bg-transparent text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none min-w-0"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <div className="flex-1 p-2.5 flex flex-col">
-          {visibleFiles.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-12 text-gray-600 dark:text-gray-400 text-center">
-              <FileX className="w-7 h-7" />
-              <span className="mt-2 text-sm">
-                {timelineFiles.length === 0 ? "Empty" : "No matching files"}
-              </span>
-              {timelineFiles.length === 0 && (
-                <span className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Drop files, select a folder, or press Ctrl+V to paste
-                </span>
-              )}
-            </div>
-          ) : (
-            <div>
-              {visibleFiles.map((file) => (
-                <TimelineFilesListItem
-                  key={file.id}
-                  file={file}
-                  showSelect={showSelection}
-                  isSelected={selectedIds.has(file.id)}
-                  canShareFiles={canShareFiles}
-                  onToggleSelect={handleToggleSelect}
-                  onPause={pauseTransfer}
-                  onResume={resumeTransfer}
-                  onSave={saveFile}
-                  onShare={shareFile}
-                  onStopReceiving={stopReceivingFile}
-                  onStopSending={stopSendingFile}
-                  onPreview={(f) =>
-                    setPreviewState({ source: "timeline", id: f.id })
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </div>
-        </div>
-      )}
-
-      {/* P2P Message / Link Bar */}
-      {(messages.length > 0 || activePeerCount > 0) && (
-        <PeerMessagesPanel
-          messages={messages}
-          canSend={activePeerCount > 0}
-          autoCopy={autoCopyMessages}
-          onToggleAutoCopy={setAutoCopyMessages}
-          onSendMessage={sendMessage}
-          onSendTextAsFile={handleSendTextAsFile}
-          onClear={clearMessages}
-        />
-      )}
+      </div>
     </div>
   );
 };

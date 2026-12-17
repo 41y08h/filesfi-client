@@ -10,14 +10,35 @@ interface Particle {
   alpha: number;
 }
 
-const PARTICLE_COUNT = 100;
-const MAX_CONNECT_DIST = 140;
-const PROTON_MEASURE = 100; // Matches Proton.MEASURE * Span(0.3, 0.6) -> 30..60 px/s
+const MIN_PARTICLES = 10;
+const MAX_PARTICLES = 42;
+const AREA_PER_NODE = 48_000; // Keeps uniform low spatial density from phones to large monitors
+const PROTON_MEASURE = 100;
+
+function computeParticleCount(width: number, height: number): number {
+  const area = Math.max(1, width * height);
+  return Math.max(
+    MIN_PARTICLES,
+    Math.min(MAX_PARTICLES, Math.round(area / AREA_PER_NODE))
+  );
+}
+
+function createParticle(width: number, height: number): Particle {
+  const speed = (0.24 + Math.random() * 0.26) * PROTON_MEASURE;
+  const angle = Math.random() * Math.PI * 2;
+  return {
+    x: Math.random() * width,
+    y: Math.random() * height,
+    vx: Math.cos(angle) * speed,
+    vy: Math.sin(angle) * speed,
+    radius: 1 + Math.random() * 2.5,
+    alpha: 0.18 + Math.random() * 0.55,
+  };
+}
 
 /**
- * Recreates the original `particles-bg` (`type="cobweb"`) canvas animation
- * (100 varied-radius nodes, 0.2..0.9 node alpha, 140px web lines, and edge wrapping)
- * while supporting live light/dark theme updates without external React 17 deps.
+ * Ambient low-density cobweb network canvas that scales node count by viewport
+ * area so mobile phones stay just as airy as desktop screens.
  */
 const CobwebBg: FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -34,10 +55,25 @@ const CobwebBg: FC = () => {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
     let animationId = 0;
     let width = window.innerWidth;
     let height = window.innerHeight;
     let lastTime = performance.now();
+    const particles: Particle[] = [];
+
+    const syncParticlesToViewport = () => {
+      const targetCount = computeParticleCount(width, height);
+      while (particles.length < targetCount) {
+        particles.push(createParticle(width, height));
+      }
+      if (particles.length > targetCount) {
+        particles.length = targetCount;
+      }
+    };
 
     const resize = () => {
       const prevW = width || 1;
@@ -52,56 +88,48 @@ const CobwebBg: FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Keep nodes distributed proportionally across viewport resizes
       for (const p of particles) {
         p.x = (p.x / prevW) * width;
         p.y = (p.y / prevH) * height;
       }
+      syncParticlesToViewport();
     };
 
-    const particles: Particle[] = [];
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      const speed = (0.3 + Math.random() * 0.3) * PROTON_MEASURE;
-      const angle = Math.random() * Math.PI * 2;
-      particles.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        radius: 1 + Math.random() * 3, // Proton.Radius(1, 4)
-        alpha: 0.2 + Math.random() * 0.7, // Proton.Alpha(0.2..0.9)
-      });
-    }
-
+    syncParticlesToViewport();
     resize();
 
-    const draw = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
+    const drawFrame = (now: number, animate: boolean) => {
+      const dt = animate ? Math.min((now - lastTime) / 1000, 0.05) : 0;
       lastTime = now;
 
       ctx.clearRect(0, 0, width, height);
 
       const isDark = themeRef.current === "dark";
-      const dotRgb = isDark ? "185, 194, 209" : "51, 51, 51"; // #333 in light mode
-      const lineRgb = isDark ? "148, 163, 184" : "3, 3, 3"; // rgba(3, 3, 3, alpha) in light mode
-      const maxLineAlpha = isDark ? 0.38 : 0.5;
+      const dotRgb = isDark ? "185, 194, 209" : "51, 51, 51";
+      const lineRgb = isDark ? "148, 163, 184" : "15, 23, 42";
+      const maxLineAlpha = isDark ? 0.26 : 0.32;
+      const maxConnectDist = Math.min(
+        135,
+        Math.max(92, Math.min(width, height) * 0.24)
+      );
 
-      // Update positions and wrap at viewport boundaries (Proton CrossZone "cross")
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
+        if (animate) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
 
-        if (p.x + p.radius < 0 && p.vx <= 0) {
-          p.x = width + p.radius;
-        } else if (p.x - p.radius > width && p.vx >= 0) {
-          p.x = -p.radius;
-        }
+          if (p.x + p.radius < 0 && p.vx <= 0) {
+            p.x = width + p.radius;
+          } else if (p.x - p.radius > width && p.vx >= 0) {
+            p.x = -p.radius;
+          }
 
-        if (p.y + p.radius < 0 && p.vy <= 0) {
-          p.y = height + p.radius;
-        } else if (p.y - p.radius > height && p.vy >= 0) {
-          p.y = -p.radius;
+          if (p.y + p.radius < 0 && p.vy <= 0) {
+            p.y = height + p.radius;
+          } else if (p.y - p.radius > height && p.vy >= 0) {
+            p.y = -p.radius;
+          }
         }
 
         ctx.fillStyle = `rgba(${dotRgb}, ${p.alpha})`;
@@ -111,7 +139,6 @@ const CobwebBg: FC = () => {
         ctx.fill();
       }
 
-      // Draw connecting web lines after nodes (matching Proton onProtonUpdateAfter)
       ctx.lineWidth = 1;
       for (let i = 0; i < particles.length; i++) {
         const pA = particles[i];
@@ -121,8 +148,8 @@ const CobwebBg: FC = () => {
           const dy = pA.y - pB.y;
           const dist = Math.hypot(dx, dy);
 
-          if (dist < MAX_CONNECT_DIST) {
-            const alpha = (1 - dist / MAX_CONNECT_DIST) * maxLineAlpha;
+          if (dist < maxConnectDist) {
+            const alpha = (1 - dist / maxConnectDist) * maxLineAlpha;
             ctx.strokeStyle = `rgba(${lineRgb}, ${alpha})`;
             ctx.beginPath();
             ctx.moveTo(pA.x, pA.y);
@@ -132,16 +159,31 @@ const CobwebBg: FC = () => {
           }
         }
       }
-
-      animationId = window.requestAnimationFrame(draw);
     };
 
-    animationId = window.requestAnimationFrame(draw);
-    window.addEventListener("resize", resize);
+    const loop = (now: number) => {
+      drawFrame(now, true);
+      animationId = window.requestAnimationFrame(loop);
+    };
+
+    if (prefersReducedMotion) {
+      drawFrame(lastTime, false);
+    } else {
+      animationId = window.requestAnimationFrame(loop);
+    }
+
+    const handleResize = () => {
+      resize();
+      if (prefersReducedMotion) {
+        drawFrame(lastTime, false);
+      }
+    };
+
+    window.addEventListener("resize", handleResize);
 
     return () => {
-      window.cancelAnimationFrame(animationId);
-      window.removeEventListener("resize", resize);
+      if (animationId) window.cancelAnimationFrame(animationId);
+      window.removeEventListener("resize", handleResize);
     };
   }, []);
 

@@ -4,6 +4,7 @@ export interface StreamFileOptions {
   chunkSize?: number;
   startOffset?: number;
   signal: AbortSignal;
+  isBackpressured?: () => boolean;
   waitForDrain?: () => Promise<void>;
   onChunk: (
     chunk: Uint8Array,
@@ -11,11 +12,12 @@ export interface StreamFileOptions {
   ) => void;
 }
 
-const DEFAULT_CHUNK_SIZE = 32 * 1024; // 32 KB — safe under WebRTC 64 KB SCTP limits
+const DEFAULT_CHUNK_SIZE = 64 * 1024;
+const YIELD_INTERVAL_CHUNKS = 64;
 
 /**
- * Streams a File sequentially starting at `startOffset` while respecting
- * cancellation/pause and WebRTC data channel backpressure.
+ * Streams a File sequentially starting at `startOffset` with single-chunk
+ * read-ahead prefetching and WebRTC data channel backpressure awareness.
  */
 export async function streamFileInChunks(
   file: File,
@@ -23,6 +25,7 @@ export async function streamFileInChunks(
     chunkSize = DEFAULT_CHUNK_SIZE,
     startOffset = 0,
     signal,
+    isBackpressured,
     waitForDrain,
     onChunk,
   }: StreamFileOptions
@@ -35,20 +38,31 @@ export async function streamFileInChunks(
     return { finished: true, offset: 0 };
   }
 
-  while (offset < file.size) {
-    if (signal.aborted) return { finished: false, offset };
+  const readSlice = (start: number): Promise<ArrayBuffer> => {
+    const end = Math.min(start + chunkSize, file.size);
+    return blobToArrayBuffer(file.slice(start, end, file.type));
+  };
 
-    if (waitForDrain) {
-      await waitForDrain();
-      if (signal.aborted) return { finished: false, offset };
-    }
+  let nextReadPromise: Promise<ArrayBuffer> | null = readSlice(offset);
+  let chunksSinceYield = 0;
+
+  while (offset < file.size && nextReadPromise) {
+    if (signal.aborted) return { finished: false, offset };
 
     const chunkStart = offset;
     const endPosition = Math.min(chunkStart + chunkSize, file.size);
-    const blob = file.slice(chunkStart, endPosition, file.type);
-    const buffer = await blobToArrayBuffer(blob);
+    const currentPromise = nextReadPromise;
 
+    // Prefetch next chunk concurrently while awaiting disk/channel
+    nextReadPromise = endPosition < file.size ? readSlice(endPosition) : null;
+
+    const buffer = await currentPromise;
     if (signal.aborted) return { finished: false, offset };
+
+    if (waitForDrain && (!isBackpressured || isBackpressured())) {
+      await waitForDrain();
+      if (signal.aborted) return { finished: false, offset };
+    }
 
     offset = endPosition;
     const progress = offset >= file.size ? 100 : (offset / file.size) * 100;
@@ -58,6 +72,14 @@ export async function streamFileInChunks(
       bytesSent: offset,
       progress,
     });
+
+    chunksSinceYield += 1;
+    if (chunksSinceYield >= YIELD_INTERVAL_CHUNKS && offset < file.size) {
+      chunksSinceYield = 0;
+      await new Promise<void>((resolve) => {
+        globalThis.setTimeout(resolve, 0);
+      });
+    }
   }
 
   return { finished: true, offset };

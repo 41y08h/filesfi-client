@@ -11,7 +11,7 @@ const ConnectingScreen: FC<{ compact?: boolean }> = ({ compact = false }) => {
   if (socketStatus === "unconfigured") {
     return (
       <div className={wrapperClass}>
-        <div className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-6 max-w-md w-full text-center shadow-sm">
+        <div className="bg-white/70 dark:bg-gray-900/65 backdrop-blur-xl border border-white/65 dark:border-white/10 rounded-xl p-6 max-w-md w-full text-center shadow-lg">
           <Wrench className="text-3xl mx-auto mb-2 text-gray-800 dark:text-gray-200" />
           <p className="font-semibold text-gray-900 dark:text-white">
             Server not configured
@@ -30,7 +30,7 @@ const ConnectingScreen: FC<{ compact?: boolean }> = ({ compact = false }) => {
   if (socketStatus === "error") {
     return (
       <div className={wrapperClass}>
-        <div className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-6 max-w-md w-full text-center shadow-sm">
+        <div className="bg-white/70 dark:bg-gray-900/65 backdrop-blur-xl border border-white/65 dark:border-white/10 rounded-xl p-6 max-w-md w-full text-center shadow-lg">
           <AlertCircle className="text-3xl mx-auto mb-2 text-red-600 dark:text-red-400" />
           <p className="font-semibold text-gray-900 dark:text-white">
             Unable to connect
@@ -53,8 +53,14 @@ const ConnectingScreen: FC<{ compact?: boolean }> = ({ compact = false }) => {
 
   return (
     <div className={wrapperClass}>
-      <div className="flex flex-col items-center justify-center text-center text-gray-800 dark:text-gray-200">
-        <Loader2 className="w-8 h-8 mb-2 animate-spin" />
+      <div className="animate-fade-slide-up flex flex-col items-center justify-center text-center text-gray-800 dark:text-gray-200">
+        <div className="relative flex h-12 w-12 items-center justify-center mb-2">
+          <span
+            aria-hidden="true"
+            className="animate-ping-soft absolute inset-0 rounded-full border border-blue-600/35 dark:border-blue-400/35"
+          />
+          <Loader2 className="w-8 h-8 animate-spin text-blue-800 dark:text-blue-400" />
+        </div>
         <p>Connecting...</p>
         <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
           This may take up to 2 minutes if the server is waking up

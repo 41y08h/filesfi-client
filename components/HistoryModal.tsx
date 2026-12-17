@@ -39,19 +39,19 @@ const HistoryModal: FC<Props> = ({
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 bg-black/80" aria-hidden="true" />
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-[2px]" aria-hidden="true" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-y-auto">
           <div className="flex min-h-full items-center justify-center p-4">
             <TransitionChild
               as={Fragment}
-              enter="transition-all duration-200 ease-in"
-              enterFrom="opacity-0 scale-95"
-              enterTo="opacity-100 scale-100"
-              leave="transition-all duration-150 ease-out"
-              leaveFrom="opacity-100 scale-100"
-              leaveTo="opacity-0 scale-95"
+              enter="transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              enterFrom="opacity-0 scale-95 translate-y-2"
+              enterTo="opacity-100 scale-100 translate-y-0"
+              leave="transition-all duration-150 ease-in"
+              leaveFrom="opacity-100 scale-100 translate-y-0"
+              leaveTo="opacity-0 scale-95 translate-y-2"
             >
               <DialogPanel className="bg-gray-200 dark:bg-gray-900 dark:text-gray-100 dark:border dark:border-gray-700 p-5 rounded-lg max-w-lg w-full shadow-xl">
                 <div className="flex items-center justify-between pb-3 border-b border-gray-300 dark:border-gray-700">
@@ -94,7 +94,8 @@ const HistoryModal: FC<Props> = ({
                       return (
                         <li
                           key={item.id}
-                          className="rounded-lg border border-gray-300 dark:border-gray-700 bg-slate-100 dark:bg-gray-800 p-3 text-xs"
+                          style={{ animationDelay: `${Math.min(index * 30, 240)}ms` }}
+                          className="animate-fade-slide-up rounded-lg border border-gray-300 dark:border-gray-700 bg-slate-100 dark:bg-gray-800 p-3 text-xs transition-shadow hover:shadow-sm"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-sm text-gray-900 dark:text-gray-100">
