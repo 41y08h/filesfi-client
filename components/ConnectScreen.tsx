@@ -1,4 +1,5 @@
 import React, {
+  DragEvent,
   FC,
   FormEventHandler,
   useCallback,
@@ -32,6 +33,10 @@ import { NearbyPeer } from "../interfaces/call";
 import { useWebRTC } from "../providers/WebRTCProvider";
 import { useWebSocket } from "../providers/WebSocketProvider";
 import { requestNotificationPermission } from "../utils/alerts";
+import {
+  extractFilesFromDataTransfer,
+  INTERNAL_FILE_MIME,
+} from "../utils/fileUtils";
 import ConnectingScreen from "./ConnectingScreen";
 import HistoryModal from "./HistoryModal";
 
@@ -198,6 +203,8 @@ const ConnectScreen: FC<Props> = ({
     soundEnabled,
     setSoundEnabled,
     cancelPeerTransfer,
+    sendTimelineFileToPeer,
+    sendToPeers,
   } = useWebRTC();
 
   const [isEditingName, setIsEditingName] = useState(false);
@@ -210,6 +217,7 @@ const ConnectScreen: FC<Props> = ({
     new Set()
   );
   const [hoveredPeerId, setHoveredPeerId] = useState<number | null>(null);
+  const [dragOverPeerId, setDragOverPeerId] = useState<number | null>(null);
 
   const onlinePeerIds = useMemo(
     () => new Set(nearbyPeers.map((p) => p.id)),
@@ -365,6 +373,58 @@ const ConnectScreen: FC<Props> = ({
     setIsEditingName(false);
     toast("Restored auto-assigned nickname");
   };
+
+  const handlePeerDragOver = useCallback(
+    (peerId: number, e: DragEvent<HTMLElement>) => {
+      const types = e.dataTransfer?.types;
+      if (
+        !types ||
+        (!types.includes(INTERNAL_FILE_MIME) && !types.includes("Files"))
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "copy";
+      setDragOverPeerId((prev) => (prev === peerId ? prev : peerId));
+    },
+    []
+  );
+
+  const handlePeerDragLeave = useCallback(
+    (peerId: number, e: DragEvent<HTMLElement>) => {
+      if (
+        e.relatedTarget &&
+        e.currentTarget.contains(e.relatedTarget as Node)
+      ) {
+        return;
+      }
+      setDragOverPeerId((prev) => (prev === peerId ? null : prev));
+    },
+    []
+  );
+
+  const handlePeerDrop = useCallback(
+    async (peerId: number, e: DragEvent<HTMLElement>) => {
+      setDragOverPeerId((prev) => (prev === peerId ? null : prev));
+      const internalFileId = e.dataTransfer?.getData(INTERNAL_FILE_MIME);
+      if (internalFileId) {
+        e.preventDefault();
+        e.stopPropagation();
+        await sendTimelineFileToPeer(internalFileId, peerId);
+        return;
+      }
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+        e.stopPropagation();
+        const entries = await extractFilesFromDataTransfer(e.dataTransfer);
+        if (entries.length > 0) {
+          sendToPeers([peerId], { entries });
+        }
+      }
+    },
+    [sendTimelineFileToPeer, sendToPeers]
+  );
 
   if (!isSocketConnected) {
     return (
@@ -795,6 +855,7 @@ const ConnectScreen: FC<Props> = ({
               const isStandby = activity?.phase === "standby";
               const pct = peerProgressMap.get(peer.id);
               const isSelected = activeSelectedSet.has(peer.id);
+              const isDropTarget = dragOverPeerId === peer.id;
               const dashOffset =
                 pct !== undefined
                   ? RING_CIRCUMFERENCE * (1 - pct / 100)
@@ -819,6 +880,9 @@ const ConnectScreen: FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => handleTapDevice(peer)}
+                        onDragOver={(e) => handlePeerDragOver(peer.id, e)}
+                        onDragLeave={(e) => handlePeerDragLeave(peer.id, e)}
+                        onDrop={(e) => void handlePeerDrop(peer.id, e)}
                         onMouseEnter={() => setHoveredPeerId(peer.id)}
                         onMouseLeave={() =>
                           setHoveredPeerId((prev) =>
@@ -847,7 +911,9 @@ const ConnectScreen: FC<Props> = ({
                       >
                         <div
                           className={`relative h-14 w-14 sm:h-16 sm:w-16 rounded-full flex items-center justify-center border-2 shadow-md transition-all duration-200 group-hover:scale-110 group-hover:shadow-lg group-focus-visible:ring-4 group-focus-visible:ring-blue-500/40 ${
-                            isSelected
+                            isDropTarget
+                              ? "border-blue-600 dark:border-blue-400 bg-blue-700 text-white scale-125 ring-4 ring-blue-500/40"
+                              : isSelected
                               ? "border-blue-700 dark:border-blue-400 bg-blue-800 dark:bg-blue-600 text-white scale-105"
                               : isActive
                               ? "border-emerald-600 dark:border-emerald-400 bg-white dark:bg-gray-900 text-emerald-700 dark:text-emerald-300 scale-105"
@@ -946,7 +1012,13 @@ const ConnectScreen: FC<Props> = ({
                             </span>
                           )}
 
-                          {!isBusyTransfer && !multiSelectMode && (
+                          {isDropTarget && (
+                            <span className="animate-scale-pop absolute -bottom-2 px-1.5 py-0.5 rounded-full bg-blue-800 dark:bg-blue-600 text-white text-[9px] font-medium shadow whitespace-nowrap">
+                              Drop to send
+                            </span>
+                          )}
+
+                          {!isBusyTransfer && !multiSelectMode && !isDropTarget && (
                             <span
                               className={`opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0 transition-all duration-150 absolute -bottom-1.5 px-1.5 py-0.5 rounded-full text-white text-[9px] font-medium shadow ${
                                 hasStagedFiles
@@ -1025,13 +1097,19 @@ const ConnectScreen: FC<Props> = ({
                 const isBusyTransfer = isConnecting || isActive;
                 const pct = peerProgressMap.get(peer.id);
                 const isSelected = activeSelectedSet.has(peer.id);
+                const isDropTarget = dragOverPeerId === peer.id;
 
                 return (
                   <div
                     key={peer.id}
+                    onDragOver={(e) => handlePeerDragOver(peer.id, e)}
+                    onDragLeave={(e) => handlePeerDragLeave(peer.id, e)}
+                    onDrop={(e) => void handlePeerDrop(peer.id, e)}
                     style={{ animationDelay: `${Math.min(idx * 35, 280)}ms` }}
                     className={`animate-fade-slide-up relative flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
-                      isSelected
+                      isDropTarget
+                        ? "border-blue-600 dark:border-blue-400 bg-blue-100/95 dark:bg-blue-950/90 ring-2 ring-blue-500/40 scale-[1.01] shadow-md"
+                        : isSelected
                         ? "border-blue-600/80 dark:border-blue-400/80 bg-blue-100/85 dark:bg-blue-950/80 shadow-sm"
                         : isBusyTransfer
                         ? "border-emerald-500/80 dark:border-emerald-500/60 bg-white/85 dark:bg-gray-900/80 shadow-sm"

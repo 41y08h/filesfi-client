@@ -11,12 +11,14 @@ import toast from "react-hot-toast";
 import { SelectedFileEntry } from "../interfaces/call";
 import {
   extractFilesFromDataTransfer,
+  INTERNAL_FILE_MIME,
   normalizeSelectedFiles,
   readClipboardPayload,
 } from "../utils/fileUtils";
 
 interface Props {
   onSelect: (entries: SelectedFileEntry[]) => void;
+  onDropInternalFile?: (fileId: string) => void;
   onPasteText?: (text: string) => void;
   onPickFiles?: () => void;
   onPickFolder?: () => void;
@@ -26,6 +28,7 @@ interface Props {
 
 const FileInput: FC<Props> = ({
   onSelect,
+  onDropInternalFile,
   onPasteText,
   onPickFiles,
   onPickFolder,
@@ -136,6 +139,13 @@ const FileInput: FC<Props> = ({
     event.preventDefault();
     event.stopPropagation();
     setIsDragging(false);
+
+    const internalFileId = event.dataTransfer.getData(INTERNAL_FILE_MIME);
+    if (internalFileId && onDropInternalFile) {
+      onDropInternalFile(internalFileId);
+      return;
+    }
+
     const entries = await extractFilesFromDataTransfer(event.dataTransfer);
     if (entries.length > 0) {
       onSelect(entries);

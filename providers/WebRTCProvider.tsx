@@ -280,6 +280,8 @@ interface WebRTCContextValue {
   cancelPeerTransfer: (peerId: number) => void;
   disconnect: () => void;
   sendFiles: (entries: SelectedFileEntry[]) => void;
+  stageTimelineFile: (fileId: string) => Promise<void>;
+  sendTimelineFileToPeer: (fileId: string, targetPeerId: number) => Promise<void>;
   saveFile: (fileId: string) => void;
   saveFiles: (fileIds: string[]) => void;
   shareFile: (fileId: string) => Promise<void>;
@@ -565,6 +567,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const completedDiskHandlesRef = useRef<Map<string, FileSystemFileHandle>>(
     new Map()
   );
+  const completedSentFilesRef = useRef<
+    Map<string, { file: File; relativePath: string }>
+  >(new Map());
   const previewUrlsRef = useRef<Map<string, string>>(new Map());
   const transferMetricsRef = useRef<Map<string, TransferMetrics>>(new Map());
 
@@ -2525,6 +2530,10 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           cancelled: false,
         };
         sendEntriesRef.current.set(fileId, sendEntry);
+        completedSentFilesRef.current.set(fileId, {
+          file,
+          relativePath: cleanPath,
+        });
         session.sendIds.add(fileId);
         session.unackedSends.add(fileId);
 
@@ -2887,6 +2896,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           }
           receiveEntriesRef.current.delete(file.id);
           completedDiskHandlesRef.current.delete(file.id);
+          completedSentFilesRef.current.delete(file.id);
           workerRef.current?.postMessage({
             type: "discardFile",
             payload: { fileId: file.id },
@@ -3077,6 +3087,96 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     ]
   );
 
+  const resolveTimelineFileEntry = useCallback(
+    async (fileId: string): Promise<SelectedFileEntry | null> => {
+      const activeSend = sendEntriesRef.current.get(fileId);
+      if (activeSend) {
+        return {
+          id: generateId(),
+          file: activeSend.file,
+          relativePath: activeSend.relativePath,
+        };
+      }
+
+      const savedSent = completedSentFilesRef.current.get(fileId);
+      if (savedSent) {
+        return {
+          id: generateId(),
+          file: savedSent.file,
+          relativePath: savedSent.relativePath,
+        };
+      }
+
+      const target = timelineFilesRef.current.find((f) => f.id === fileId);
+      if (!target || (target.direction === "down" && target.status !== "completed")) {
+        return null;
+      }
+
+      const diskHandle = completedDiskHandlesRef.current.get(fileId);
+      if (target.savedToDisk && diskHandle) {
+        const diskFile = await diskHandle.getFile();
+        return {
+          id: generateId(),
+          file: diskFile,
+          relativePath: target.relativePath || diskFile.name,
+        };
+      }
+
+      if (!workerRef.current) return null;
+      const requestId = generateId();
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        shareResolversRef.current.set(requestId, { resolve, reject });
+        workerRef.current?.postMessage({
+          type: "getShareFile",
+          payload: { requestId, fileId },
+        });
+      });
+
+      const reconstructed = new File([blob], target.name, {
+        type: target.mimeType || "application/octet-stream",
+      });
+      return {
+        id: generateId(),
+        file: reconstructed,
+        relativePath: target.relativePath || target.name,
+      };
+    },
+    []
+  );
+
+  const stageTimelineFile = useCallback(
+    async (fileId: string) => {
+      try {
+        const entry = await resolveTimelineFileEntry(fileId);
+        if (!entry) {
+          toast.error("File is no longer available to stage");
+          return;
+        }
+        addStagedFiles([entry]);
+        toast.success(`Added ${entry.file.name} to send tray`);
+      } catch {
+        toast.error("Could not prepare file for sending");
+      }
+    },
+    [addStagedFiles, resolveTimelineFileEntry]
+  );
+
+  const sendTimelineFileToPeer = useCallback(
+    async (fileId: string, targetPeerId: number) => {
+      try {
+        const entry = await resolveTimelineFileEntry(fileId);
+        if (!entry) {
+          toast.error("File is no longer available to send");
+          return;
+        }
+        sendToPeers([targetPeerId], { entries: [entry] });
+      } catch {
+        toast.error("Could not prepare file for sending");
+      }
+    },
+    [resolveTimelineFileEntry, sendToPeers]
+  );
+
   const sendToPeer = useCallback(
     (
       targetPeerId: number,
@@ -3265,6 +3365,8 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     cancelPeerTransfer,
     disconnect,
     sendFiles,
+    stageTimelineFile,
+    sendTimelineFileToPeer,
     saveFile,
     saveFiles,
     shareFile,

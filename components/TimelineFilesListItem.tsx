@@ -1,8 +1,9 @@
-import React, { FC } from "react";
+import React, { DragEventHandler, FC, useState } from "react";
 import {
   AlertTriangle,
   Download,
   Eye,
+  GripVertical,
   Pause,
   Play,
   Share2,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { TimelineFile } from "../interfaces/call";
 import formatFileSize, { formatEta, formatSpeed } from "../utils/formatFileSize";
-import { getPreviewKind } from "../utils/fileUtils";
+import { getPreviewKind, INTERNAL_FILE_MIME } from "../utils/fileUtils";
 import FileTypeIcon from "./FileTypeIcon";
 
 interface Props {
@@ -43,7 +44,9 @@ const TimelineFilesListItem: FC<Props> = ({
   onStopSending,
   onPreview,
 }) => {
+  const [isDragging, setIsDragging] = useState(false);
   const isUp = file.direction === "up";
+  const canDrag = isUp || file.status === "completed";
   const transportStatus = isUp ? "Sent" : "Received";
   const roundedProgress = Math.min(100, Math.max(0, Math.round(file.progress)));
   const previewKind = getPreviewKind(file.mimeType, file.name, file.size);
@@ -77,9 +80,42 @@ const TimelineFilesListItem: FC<Props> = ({
   const isActiveProgress =
     file.status === "transferring" || file.status === "paused";
 
+  const handleDragStart: DragEventHandler<HTMLDivElement> = (event) => {
+    if (!canDrag) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.setData(INTERNAL_FILE_MIME, file.id);
+    event.dataTransfer.setData("text/plain", file.name);
+    setIsDragging(true);
+  };
+
+  const handleDragEnd: DragEventHandler<HTMLDivElement> = () => {
+    setIsDragging(false);
+  };
+
   return (
-    <div className="animate-fade-slide-up w-full border border-white/70 dark:border-white/10 shadow-sm hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 rounded-xl bg-white/85 dark:bg-gray-800/85 mb-2.5 overflow-hidden">
-      <div className="flex justify-between items-center gap-3 p-3.5 border-b border-black/5 dark:border-white/10">
+    <div
+      draggable={canDrag}
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      className={`animate-fade-slide-up w-full border border-white/70 dark:border-white/10 shadow-sm hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 rounded-xl bg-white/85 dark:bg-gray-800/85 mb-2.5 overflow-hidden ${
+        canDrag ? "cursor-grab active:cursor-grabbing" : ""
+      } ${
+        isDragging ? "opacity-55 scale-[0.98] ring-2 ring-blue-500/70" : ""
+      }`}
+    >
+      <div className="flex justify-between items-center gap-2.5 p-3.5 border-b border-black/5 dark:border-white/10">
+        {canDrag && (
+          <span
+            title="Drag onto any device or send tray to send again"
+            aria-hidden="true"
+            className="text-gray-400 dark:text-gray-500 -ml-1 flex-shrink-0"
+          >
+            <GripVertical className="w-4 h-4" />
+          </span>
+        )}
         {isSelectable && (
           <input
             type="checkbox"

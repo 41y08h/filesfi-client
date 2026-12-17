@@ -1,8 +1,8 @@
-import React, { FC, useMemo } from "react";
+import React, { DragEventHandler, FC, useMemo, useState } from "react";
 import { Eye, PackageCheck, Send, Trash2, X } from "lucide-react";
 import { SelectedFileEntry } from "../interfaces/call";
 import formatFileSize from "../utils/formatFileSize";
-import { getPreviewKind } from "../utils/fileUtils";
+import { getPreviewKind, INTERNAL_FILE_MIME } from "../utils/fileUtils";
 import FileTypeIcon from "./FileTypeIcon";
 
 interface Props {
@@ -15,6 +15,7 @@ interface Props {
   onRemove: (id: string) => void;
   onClear: () => void;
   onSend: () => void;
+  onDropInternalFile?: (fileId: string) => void;
   onPreviewStaged?: (entry: SelectedFileEntry) => void;
 }
 
@@ -28,8 +29,10 @@ const StagedFilesTray: FC<Props> = ({
   onRemove,
   onClear,
   onSend,
+  onDropInternalFile,
   onPreviewStaged,
 }) => {
+  const [isDragOver, setIsDragOver] = useState(false);
   const totalBytes = useMemo(
     () => stagedFiles.reduce((sum, entry) => sum + entry.file.size, 0),
     [stagedFiles]
@@ -37,9 +40,46 @@ const StagedFilesTray: FC<Props> = ({
 
   if (stagedFiles.length === 0) return null;
 
+  const handleDragOver: DragEventHandler<HTMLDivElement> = (event) => {
+    if (!event.dataTransfer.types.includes(INTERNAL_FILE_MIME)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave: DragEventHandler<HTMLDivElement> = (event) => {
+    if (
+      event.relatedTarget &&
+      event.currentTarget.contains(event.relatedTarget as Node)
+    ) {
+      return;
+    }
+    setIsDragOver(false);
+  };
+
+  const handleDrop: DragEventHandler<HTMLDivElement> = (event) => {
+    const internalId = event.dataTransfer.getData(INTERNAL_FILE_MIME);
+    setIsDragOver(false);
+    if (!internalId || !onDropInternalFile) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onDropInternalFile(internalId);
+  };
+
   return (
-    <div className="relative z-20">
-      <div className="animate-fade-slide-up bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border border-white/65 dark:border-white/10 rounded-xl overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.08)]">
+    <div
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative z-20"
+    >
+      <div
+        className={`animate-fade-slide-up bg-white/70 dark:bg-gray-900/70 backdrop-blur-md border rounded-xl overflow-hidden shadow-[0_6px_24px_rgba(0,0,0,0.08)] transition-all ${
+          isDragOver
+            ? "border-blue-600 dark:border-blue-400 ring-2 ring-blue-500/40"
+            : "border-white/65 dark:border-white/10"
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-gray-900/90 dark:bg-gray-950/90 text-white border-b border-white/10">
           <div className="flex items-center gap-2 min-w-0">
             <PackageCheck className="w-4 h-4 flex-shrink-0" />

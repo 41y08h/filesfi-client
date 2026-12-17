@@ -76,6 +76,7 @@ const Home: FC = () => {
     sendToPeers,
     sendInstantMessages,
     sendFiles,
+    stageTimelineFile,
     saveFile,
     saveFiles,
     shareFile,
@@ -661,6 +662,7 @@ const Home: FC = () => {
               onPickFiles={handlePickFiles}
               onPickFolder={handlePickFolder}
               onSelect={handleAddFiles}
+              onDropInternalFile={(fileId) => void stageTimelineFile(fileId)}
               onPasteText={(text) => {
                 if (activePeerCount > 0) {
                   sendMessage(text);
@@ -785,6 +787,7 @@ const Home: FC = () => {
             onRemove={removeStagedFile}
             onClear={clearStagedFiles}
             onSend={handleSendStaged}
+            onDropInternalFile={(fileId) => void stageTimelineFile(fileId)}
             onPreviewStaged={(entry) => openPreviewDialog("staged", entry.id)}
           />
         </div>

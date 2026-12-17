@@ -1,6 +1,8 @@
 import generateId from "./generateId";
 import { SelectedFileEntry } from "../interfaces/call";
 
+export const INTERNAL_FILE_MIME = "application/x-filesfi-file-id";
+
 /**
  * Copies text to clipboard using modern Clipboard API with an execCommand fallback
  * so local HTTP/LAN sessions work seamlessly.
