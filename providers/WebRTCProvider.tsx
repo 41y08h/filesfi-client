@@ -13,6 +13,7 @@ import React, {
 import Peer, { Instance as SimplePeerInstance, SignalData } from "simple-peer";
 import toast from "react-hot-toast";
 import {
+  ConnectionMode,
   ConnectionStats,
   ICallAnsweredPayload,
   ICallData,
@@ -51,7 +52,11 @@ import blobToArrayBuffer from "../utils/blobToArrayBuffer";
 type RTCTransportPacketHeader =
   | {
       type: "peer/hello";
-      payload: { nickname: string; compactChunks?: boolean };
+      payload: {
+        nickname: string;
+        compactChunks?: boolean;
+        unorderedBulk?: boolean;
+      };
     }
   | {
       type: "peer/done";
@@ -149,14 +154,14 @@ interface SendEntry {
   relativePath: string;
   mimeType: string;
   offset: number;
-  hasher: AsyncSha256;
+  hasher?: AsyncSha256;
   controller: AbortController;
   paused: boolean;
   cancelled: boolean;
 }
 
 interface DiskPipeline {
-  writeChunk: (chunk: Uint8Array<ArrayBuffer>) => void;
+  writeChunk: (chunk: Uint8Array<ArrayBuffer>, offset?: number) => void;
   close: () => Promise<{
     savedToDisk: boolean;
     fileHandle: FileSystemFileHandle | null;
@@ -173,7 +178,14 @@ interface ReceiveEntry {
   mimeType: string;
   size: number;
   receivedBytes: number;
-  hasher: AsyncSha256;
+  contiguousOffset: number;
+  receivedRanges: Map<number, number>;
+  hasher?: AsyncSha256;
+  workerHashed?: boolean;
+  outOfOrderDisk?: boolean;
+  lastOrderedEnd?: number;
+  pendingCompleteSha256?: string;
+  finalizing?: boolean;
   paused: boolean;
   cancelled: boolean;
   completed?: boolean;
@@ -195,7 +207,9 @@ interface PeerSession {
   remoteFileApproved: boolean;
   lastUsedAt: number;
   supportsCompactChunks?: boolean;
+  supportsUnorderedBulk?: boolean;
   peer: SimplePeerInstance;
+  bulkChannel?: RTCDataChannel;
   callTimeoutId: number | null;
   autoCloseTimerId: number | null;
   localClose: boolean;
@@ -296,12 +310,23 @@ interface WebRTCContextValue {
 }
 
 const MAX_CONCURRENT_SENDS = 2;
-const CHANNEL_HIGH_WATER_MARK = 2 * 1024 * 1024;
-const CHANNEL_LOW_WATER_THRESHOLD = 512 * 1024;
+const CHANNEL_HIGH_WATER_MARK = 80 * 1024;
+const CHANNEL_LOW_WATER_THRESHOLD = 48 * 1024;
+const OPTIMAL_CHUNK_SIZE = 16 * 1024;
+const SENDER_SUBTLE_MAX_BYTES = 128 * 1024 * 1024;
 const CALL_TIMEOUT_MS = 35_000;
 const MAX_RECENT_PEERS = 5;
 const MAX_HISTORY_ENTRIES = 25;
 const MAX_WARM_PEERS = 5;
+
+function digestToHex(digest: ArrayBuffer): string {
+  const bytes = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
 
 type SimplePeerWithInternals = SimplePeerInstance & {
   _channel?: RTCDataChannel;
@@ -312,8 +337,19 @@ function getPeerChannel(peer?: SimplePeerInstance): RTCDataChannel | undefined {
   return (peer as SimplePeerWithInternals | undefined)?._channel;
 }
 
-function configureDataChannel(peer: SimplePeerInstance): void {
-  const channel = getPeerChannel(peer);
+function getActiveBulkChannel(session?: PeerSession): RTCDataChannel | undefined {
+  if (!session) return undefined;
+  if (
+    session.supportsUnorderedBulk &&
+    session.bulkChannel &&
+    session.bulkChannel.readyState === "open"
+  ) {
+    return session.bulkChannel;
+  }
+  return getPeerChannel(session.peer);
+}
+
+function configureChannelThreshold(channel?: RTCDataChannel): void {
   if (!channel) return;
   try {
     if (typeof channel.bufferedAmountLowThreshold === "number") {
@@ -324,13 +360,141 @@ function configureDataChannel(peer: SimplePeerInstance): void {
   }
 }
 
+function configureDataChannel(peer: SimplePeerInstance): void {
+  configureChannelThreshold(getPeerChannel(peer));
+}
+
 function getOptimalChunkSize(peer?: SimplePeerInstance): number {
   const pc = (peer as SimplePeerWithInternals | undefined)?._pc;
   const sctpMax = pc?.sctp?.maxMessageSize;
   if (typeof sctpMax === "number" && Number.isFinite(sctpMax) && sctpMax > 8192) {
-    return Math.max(16 * 1024, Math.min(192 * 1024, Math.floor(sctpMax - 4096)));
+    return Math.max(
+      8 * 1024,
+      Math.min(OPTIMAL_CHUNK_SIZE, Math.floor(sctpMax - 4096))
+    );
   }
-  return 48 * 1024;
+  return OPTIMAL_CHUNK_SIZE;
+}
+
+function bindChannelMessageHandler(
+  channel: RTCDataChannel,
+  onFrame: (data: unknown) => void
+): boolean {
+  try {
+    channel.binaryType = "arraybuffer";
+    channel.onmessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (
+        data instanceof ArrayBuffer ||
+        ArrayBuffer.isView(data) ||
+        typeof data === "string"
+      ) {
+        onFrame(data);
+      } else if (typeof Blob !== "undefined" && data instanceof Blob) {
+        void data.arrayBuffer().then((buf) => onFrame(buf));
+      }
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function attachDirectDataChannelReceiver(
+  peer: SimplePeerInstance,
+  onFrame: (data: unknown) => void
+): () => boolean {
+  const channel = getPeerChannel(peer);
+  const directActive = channel ? bindChannelMessageHandler(channel, onFrame) : false;
+  return () => directActive;
+}
+
+function createNegotiatedBulkChannel(
+  peer: SimplePeerInstance,
+  onFrame: (data: unknown) => void
+): RTCDataChannel | undefined {
+  const pc = (peer as SimplePeerWithInternals | undefined)?._pc;
+  if (!pc || typeof pc.createDataChannel !== "function") return undefined;
+  try {
+    const channel = pc.createDataChannel("bulk", {
+      ordered: false,
+      negotiated: true,
+      id: 2,
+    });
+    configureChannelThreshold(channel);
+    bindChannelMessageHandler(channel, onFrame);
+    return channel;
+  } catch {
+    return undefined;
+  }
+}
+
+async function probePeerConnectionStats(
+  peer: SimplePeerInstance
+): Promise<ConnectionStats | null> {
+  const pc = (peer as SimplePeerWithInternals | undefined)?._pc;
+  if (!pc || typeof pc.getStats !== "function") return null;
+  try {
+    const report = await pc.getStats();
+    let selectedPair: Record<string, unknown> | null = null;
+    report.forEach((rawStat) => {
+      const stat = rawStat as unknown as Record<string, unknown>;
+      if (
+        stat.type === "transport" &&
+        typeof stat.selectedCandidatePairId === "string"
+      ) {
+        const candidate = report.get(stat.selectedCandidatePairId);
+        if (candidate) {
+          selectedPair = candidate as unknown as Record<string, unknown>;
+        }
+      }
+    });
+    if (!selectedPair) {
+      report.forEach((rawStat) => {
+        const stat = rawStat as unknown as Record<string, unknown>;
+        if (
+          stat.type === "candidate-pair" &&
+          stat.nominated &&
+          stat.state === "succeeded"
+        ) {
+          selectedPair = stat;
+        }
+      });
+    }
+    if (!selectedPair) return null;
+
+    const pair = selectedPair as Record<string, unknown>;
+    const local =
+      typeof pair.localCandidateId === "string"
+        ? (report.get(pair.localCandidateId) as { candidateType?: string } | undefined)
+        : undefined;
+    const remote =
+      typeof pair.remoteCandidateId === "string"
+        ? (report.get(pair.remoteCandidateId) as { candidateType?: string } | undefined)
+        : undefined;
+
+    const localType = local?.candidateType;
+    const remoteType = remote?.candidateType;
+
+    let mode: ConnectionMode = "Connected";
+    if (localType === "relay" || remoteType === "relay") {
+      mode = "Relayed";
+    } else if (localType === "host" && remoteType === "host") {
+      mode = "Direct LAN";
+    } else if (localType || remoteType) {
+      mode = "Direct";
+    }
+
+    const rawRtt = pair.currentRoundTripTime;
+    const rttMs =
+      typeof rawRtt === "number" && Number.isFinite(rawRtt)
+        ? Math.round(rawRtt * 1000)
+        : null;
+
+    return { mode, rttMs };
+  } catch {
+    return null;
+  }
 }
 
 function sendRawFrame(
@@ -509,7 +673,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     Record<number, PeerActivity>
   >({});
   const [lastPeer, setLastPeer] = useState<LastPeerInfo | null>(null);
-  const [connectionStats] = useState<ConnectionStats>({
+  const [connectionStats, setConnectionStats] = useState<ConnectionStats>({
     mode: "Connected",
     rttMs: null,
   });
@@ -591,6 +755,15 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       { resolve: (blob: Blob) => void; reject: (err: Error) => void }
     >
   >(new Map());
+  const hashResolversRef = useRef<Map<string, (sha256: string) => void>>(
+    new Map()
+  );
+  const earlyChunksRef = useRef<
+    Map<string, Array<{ offset: number; chunk: Uint8Array<ArrayBuffer> }>>
+  >(new Map());
+  const handleIncomingFrameRef = useRef<
+    (peerId: number, rawChunk: unknown) => void
+  >(() => {});
 
   const notifySound = useCallback(
     (kind: "incoming" | "connected" | "received" | "message") => {
@@ -781,10 +954,10 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     const snap = interruptedSessionsRef.current.get(peerId);
     if (!snap) return;
     snap.sends.forEach(({ entry }) => {
-      entry.hasher.dispose();
+      entry.hasher?.dispose();
     });
     snap.receives.forEach(({ entry }) => {
-      entry.hasher.dispose();
+      entry.hasher?.dispose();
       if (entry.diskPipeline) {
         void entry.diskPipeline.abort();
       }
@@ -822,7 +995,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           if (entry.peerId === peerId) {
             entry.cancelled = true;
             entry.controller.abort();
-            entry.hasher.dispose();
+            entry.hasher?.dispose();
             sendEntriesRef.current.delete(fid);
             transferMetricsRef.current.delete(fid);
             cancelledIds.add(fid);
@@ -831,7 +1004,8 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         receiveEntriesRef.current.forEach((entry) => {
           if (entry.peerId === peerId && !entry.completed && !entry.cancelled) {
             entry.cancelled = true;
-            entry.hasher.dispose();
+            entry.hasher?.dispose();
+            earlyChunksRef.current.delete(entry.id);
             if (entry.diskPipeline) void entry.diskPipeline.abort();
             workerRef.current?.postMessage({
               type: "discardFile",
@@ -936,6 +1110,16 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       session.sendIds.clear();
       session.unackedSends.clear();
       session.unackedMsgs.clear();
+
+      if (session.bulkChannel) {
+        session.bulkChannel.onmessage = null;
+        try {
+          session.bulkChannel.close();
+        } catch {
+          // Ignore bulk channel close error
+        }
+        session.bulkChannel = undefined;
+      }
 
       ignoredPeersRef.current.add(session.peer);
       session.localClose = true;
@@ -1062,15 +1246,42 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           zipResolversRef.current.delete(requestId);
           resolver(items);
         }
+      } else if (type === "finalizeHash/callback") {
+        const { requestId, sha256 } = payload as {
+          fileId: string;
+          requestId: string;
+          sha256: string;
+        };
+        const resolver = hashResolversRef.current.get(requestId);
+        if (resolver) {
+          hashResolversRef.current.delete(requestId);
+          resolver(sha256 || "");
+        }
       }
     };
 
+    const pendingHashes = hashResolversRef.current;
     w.addEventListener("message", handleWorkerMessage);
     return () => {
+      pendingHashes.forEach((resolve) => resolve(""));
+      pendingHashes.clear();
       w.removeEventListener("message", handleWorkerMessage);
       w.terminate();
       workerRef.current = null;
     };
+  }, []);
+
+  const finalizeWorkerHash = useCallback((fileId: string): Promise<string> => {
+    const worker = workerRef.current;
+    if (!worker) return Promise.resolve("");
+    const requestId = generateId();
+    return new Promise<string>((resolve) => {
+      hashResolversRef.current.set(requestId, resolve);
+      worker.postMessage({
+        type: "finalizeHash",
+        payload: { fileId, requestId },
+      });
+    });
   }, []);
 
   useEffect(() => {
@@ -1132,7 +1343,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     ): boolean => {
       const session = sessionsRef.current.get(targetPeerId);
       const peer = session?.peer;
-      if (!peer || !peer.connected) return false;
+      if (!session || !peer || !peer.connected) return false;
       try {
         const frame = session.supportsCompactChunks
           ? encodeChunkFrame(fileId, offset, chunk)
@@ -1148,7 +1359,15 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
               },
               chunk
             );
-        sendRawFrame(peer, frame);
+        const bulk =
+          offset > 0 && session.supportsUnorderedBulk
+            ? session.bulkChannel
+            : undefined;
+        if (bulk && bulk.readyState === "open") {
+          bulk.send(frame);
+        } else {
+          sendRawFrame(peer, frame);
+        }
         return true;
       } catch {
         return false;
@@ -1170,7 +1389,11 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         ) {
           sendPacketToPeer(pid, {
             type: "peer/hello",
-            payload: { nickname: effective, compactChunks: true },
+            payload: {
+              nickname: effective,
+              compactChunks: true,
+              unorderedBulk: Boolean(session.bulkChannel),
+            },
           });
         }
       });
@@ -1209,8 +1432,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
   }, []);
 
   const isChannelBackpressured = useCallback((targetPeerId: number): boolean => {
-    const peer = sessionsRef.current.get(targetPeerId)?.peer;
-    const channel = getPeerChannel(peer);
+    const session = sessionsRef.current.get(targetPeerId);
+    const peer = session?.peer;
+    const channel = getActiveBulkChannel(session);
     if (!peer || !peer.connected || !channel || channel.readyState !== "open") {
       return false;
     }
@@ -1219,8 +1443,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   const waitForDrainForPeer = useCallback(
     (targetPeerId: number, signal: AbortSignal): Promise<void> => {
-      const peer = sessionsRef.current.get(targetPeerId)?.peer;
-      const channel = getPeerChannel(peer);
+      const session = sessionsRef.current.get(targetPeerId);
+      const peer = session?.peer;
+      const channel = getActiveBulkChannel(session);
 
       if (
         !peer ||
@@ -1232,7 +1457,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         return Promise.resolve();
       }
 
-      configureDataChannel(peer);
+      configureChannelThreshold(channel);
 
       return new Promise((resolve) => {
         let settled = false;
@@ -1259,11 +1484,11 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
             signal.aborted ||
             !peer.connected ||
             channel.readyState !== "open" ||
-            channel.bufferedAmount <= CHANNEL_LOW_WATER_THRESHOLD
+            channel.bufferedAmount < CHANNEL_HIGH_WATER_MARK
           ) {
             cleanup();
           }
-        }, 25);
+        }, 4);
 
         peer.once("close", cleanup);
         channel.addEventListener("bufferedamountlow", onLow);
@@ -1362,9 +1587,31 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         if (signal.aborted || entry.cancelled || entry.paused) return;
 
         try {
-          if (startOffset !== entry.offset) {
-            entry.hasher.dispose();
-            entry.hasher = await computePrefixHash(file, startOffset);
+          const canSubtleFastPath =
+            startOffset === 0 &&
+            file.size <= SENDER_SUBTLE_MAX_BYTES &&
+            typeof crypto !== "undefined" &&
+            Boolean(crypto.subtle);
+
+          let subtleHashPromise: Promise<string> | null = null;
+          if (canSubtleFastPath) {
+            entry.hasher?.dispose();
+            entry.hasher = undefined;
+            entry.offset = 0;
+            subtleHashPromise = file
+              .arrayBuffer()
+              .then((buf) => crypto.subtle.digest("SHA-256", buf))
+              .then((digest) => digestToHex(digest))
+              .catch(async () => {
+                const fallback = await computePrefixHash(file, file.size);
+                return fallback.digestHex();
+              });
+          } else if (!entry.hasher || startOffset !== entry.offset) {
+            entry.hasher?.dispose();
+            entry.hasher =
+              startOffset === 0
+                ? new AsyncSha256()
+                : await computePrefixHash(file, startOffset);
             entry.offset = startOffset;
           }
 
@@ -1394,8 +1641,8 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
                 return;
               }
 
-              if (chunk.byteLength > 0) {
-                entry.hasher.update(chunk);
+              if (!subtleHashPromise && chunk.byteLength > 0) {
+                entry.hasher?.update(chunk);
               }
               entry.offset = bytesSent;
 
@@ -1432,7 +1679,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           });
 
           if (finished && !entry.cancelled && !entry.paused) {
-            const sha256 = await entry.hasher.digestHex();
+            const sha256 = subtleHashPromise
+              ? await subtleHashPromise
+              : await (entry.hasher?.digestHex() ?? Promise.resolve(""));
             sendPacketToPeer(peerId, {
               type: "fileTransport/fileComplete",
               payload: { id: fileId, sha256 },
@@ -1460,7 +1709,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
             !entry.cancelled &&
             !entry.paused
           ) {
-            entry.hasher.dispose();
+            entry.hasher?.dispose();
             setTimelineFiles((prev) =>
               prev.map((item) =>
                 item.id === fileId
@@ -1476,7 +1725,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           }
         } catch {
           if (!signal.aborted && !entry.cancelled && !entry.paused) {
-            entry.hasher.dispose();
+            entry.hasher?.dispose();
             setTimelineFiles((prev) =>
               prev.map((item) =>
                 item.id === fileId
@@ -1504,6 +1753,260 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       sendPacketToPeer,
       waitForDrainForPeer,
     ]
+  );
+
+  const tryFinalizeReceive = useCallback(
+    (rec: ReceiveEntry) => {
+      if (
+        rec.finalizing ||
+        rec.completed ||
+        rec.cancelled ||
+        rec.pendingCompleteSha256 === undefined ||
+        rec.receivedBytes < rec.size
+      ) {
+        return;
+      }
+
+      rec.finalizing = true;
+      const id = rec.id;
+      const peerId = rec.peerId;
+      const expectedSha256 = rec.pendingCompleteSha256;
+      const session = sessionsRef.current.get(peerId);
+      transferMetricsRef.current.delete(id);
+
+      const finalize = async () => {
+        let savedToDisk = false;
+        let actualHash = "";
+
+        if (rec.diskPipeline) {
+          try {
+            const result = await rec.diskPipeline.close();
+            savedToDisk = result.savedToDisk;
+
+            if (result.savedToDisk && result.fileHandle) {
+              completedDiskHandlesRef.current.set(id, result.fileHandle);
+              if (rec.hasher && !rec.outOfOrderDisk) {
+                actualHash = await rec.hasher.digestHex();
+              } else {
+                rec.hasher?.dispose();
+                const diskFile = await result.fileHandle.getFile();
+                if (
+                  diskFile.size <= SENDER_SUBTLE_MAX_BYTES &&
+                  typeof crypto !== "undefined" &&
+                  Boolean(crypto.subtle)
+                ) {
+                  actualHash = digestToHex(
+                    await crypto.subtle.digest(
+                      "SHA-256",
+                      await diskFile.arrayBuffer()
+                    )
+                  );
+                } else {
+                  const h = await computePrefixHash(diskFile, diskFile.size);
+                  actualHash = await h.digestHex();
+                }
+              }
+              if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
+                const diskFile = await result.fileHandle.getFile();
+                const url = URL.createObjectURL(diskFile);
+                previewUrlsRef.current.set(id, url);
+                setTimelineFiles((prev) =>
+                  prev.map((f) =>
+                    f.id === id ? { ...f, previewUrl: url } : f
+                  )
+                );
+              }
+            } else if (!result.savedToDisk) {
+              actualHash = rec.hasher
+                ? await rec.hasher.digestHex()
+                : await finalizeWorkerHash(id);
+              if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
+                workerRef.current?.postMessage({
+                  type: "getPreview",
+                  payload: { fileId: id },
+                });
+              }
+              if (autoSaveRef.current) {
+                workerRef.current?.postMessage({
+                  type: "saveFile",
+                  payload: { fileId: id },
+                });
+              }
+            }
+          } catch {
+            toast.error(`Failed writing ${rec.name} to folder`);
+          }
+        } else {
+          actualHash = rec.workerHashed
+            ? await finalizeWorkerHash(id)
+            : await (rec.hasher?.digestHex() ?? Promise.resolve(""));
+          if (rec.cancelled) return;
+          if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
+            workerRef.current?.postMessage({
+              type: "getPreview",
+              payload: { fileId: id },
+            });
+          }
+          if (autoSaveRef.current) {
+            workerRef.current?.postMessage({
+              type: "saveFile",
+              payload: { fileId: id },
+            });
+          }
+        }
+
+        if (rec.cancelled) return;
+        const integrity =
+          expectedSha256 && actualHash === expectedSha256
+            ? "verified"
+            : "mismatch";
+
+        rec.completed = true;
+        rec.receivedRanges.clear();
+
+        setTimelineFiles((prev) =>
+          prev.map((file) =>
+            file.id === id
+              ? {
+                  ...file,
+                  bytesTransferred: rec.size,
+                  progress: 100,
+                  speedBps: 0,
+                  etaSeconds: null,
+                  status: "completed",
+                  integrity,
+                  savedToDisk,
+                }
+              : file
+          )
+        );
+
+        sendPacketToPeer(peerId, {
+          type: "fileTransport/fileAck",
+          payload: { id },
+        });
+
+        notifySound("received");
+        sendBrowserNotification("File received", `${rec.name} is ready`);
+        if (session?.peerSentDone) {
+          closePeerSession(peerId);
+        } else {
+          schedulePeerCloseCheck(peerId);
+        }
+      };
+
+      void finalize();
+    },
+    [
+      closePeerSession,
+      finalizeWorkerHash,
+      notifySound,
+      schedulePeerCloseCheck,
+      sendPacketToPeer,
+    ]
+  );
+
+  const ingestIncomingChunk = useCallback(
+    (
+      rec: ReceiveEntry,
+      offset: number,
+      binary: Uint8Array<ArrayBuffer> | undefined,
+      rawIsArrayBuffer: boolean,
+      reportedProgress = 0
+    ) => {
+      if (rec.cancelled || rec.paused || rec.completed) return;
+
+      if (binary && binary.byteLength > 0) {
+        let chunkOffset = offset;
+        let data: Uint8Array<ArrayBuffer> = binary;
+
+        if (chunkOffset + data.byteLength <= rec.contiguousOffset) {
+          return;
+        }
+        if (chunkOffset < rec.contiguousOffset) {
+          const cut = rec.contiguousOffset - chunkOffset;
+          data = data.subarray(cut) as Uint8Array<ArrayBuffer>;
+          chunkOffset = rec.contiguousOffset;
+        }
+        if (rec.receivedRanges.has(chunkOffset)) {
+          return;
+        }
+
+        rec.receivedRanges.set(chunkOffset, data.byteLength);
+        rec.receivedBytes += data.byteLength;
+
+        while (rec.receivedRanges.has(rec.contiguousOffset)) {
+          const span = rec.receivedRanges.get(rec.contiguousOffset)!;
+          rec.receivedRanges.delete(rec.contiguousOffset);
+          rec.contiguousOffset += span;
+        }
+
+        if (rec.diskPipeline) {
+          if (chunkOffset < (rec.lastOrderedEnd ?? 0)) {
+            rec.outOfOrderDisk = true;
+            rec.hasher?.dispose();
+            rec.hasher = undefined;
+          } else if (!rec.outOfOrderDisk) {
+            rec.lastOrderedEnd = chunkOffset + data.byteLength;
+            rec.hasher?.update(data);
+          }
+          rec.diskPipeline.writeChunk(data, chunkOffset);
+        } else {
+          const transferChunk =
+            rawIsArrayBuffer && data === binary ? data : data.slice();
+          workerRef.current?.postMessage(
+            {
+              type: "fileChunk",
+              payload: {
+                fileId: rec.id,
+                offset: chunkOffset,
+                chunk: transferChunk,
+              },
+            },
+            [transferChunk.buffer]
+          );
+        }
+      }
+
+      const isDone = rec.size === 0 ? true : rec.receivedBytes >= rec.size;
+      const computedProgress =
+        rec.size > 0
+          ? Math.min(100, (rec.receivedBytes / rec.size) * 100)
+          : reportedProgress;
+
+      const { speedBps, etaSeconds, shouldEmit } = computeTransferMetrics(
+        rec.id,
+        rec.receivedBytes,
+        rec.size,
+        isDone
+      );
+
+      if (shouldEmit) {
+        setTimelineFiles((prev) =>
+          prev.map((file) => {
+            if (
+              file.id !== rec.id ||
+              file.status === "cancelled" ||
+              file.status === "paused"
+            ) {
+              return file;
+            }
+            return {
+              ...file,
+              bytesTransferred: rec.receivedBytes,
+              progress: isDone ? 100 : computedProgress,
+              speedBps,
+              etaSeconds,
+            };
+          })
+        );
+      }
+
+      if (isDone) {
+        tryFinalizeReceive(rec);
+      }
+    },
+    [computeTransferMetrics, tryFinalizeReceive]
   );
 
   const handleIncomingFrame = useCallback(
@@ -1549,6 +2052,9 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         if (session && header.payload.compactChunks) {
           session.supportsCompactChunks = true;
         }
+        if (session && header.payload.unorderedBulk) {
+          session.supportsUnorderedBulk = true;
+        }
         const nick = (header.payload.nickname || "").trim();
         if (nick && session) {
           session.nickname = nick;
@@ -1579,6 +2085,8 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         const safeName = cleanPath.split("/").pop() || name || "file";
         const senderName = session?.nickname || "Device";
 
+        const dirHandle = downloadDirHandleRef.current;
+
         const recEntry: ReceiveEntry = {
           peerId,
           peerName: senderName,
@@ -1588,14 +2096,17 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           mimeType: mimeType || "application/octet-stream",
           size,
           receivedBytes: 0,
-          hasher: new AsyncSha256(),
+          contiguousOffset: 0,
+          receivedRanges: new Map(),
+          lastOrderedEnd: 0,
+          hasher: dirHandle ? new AsyncSha256() : undefined,
+          workerHashed: !dirHandle,
           paused: false,
           cancelled: false,
         };
 
         receiveEntriesRef.current.set(id, recEntry);
 
-        const dirHandle = downloadDirHandleRef.current;
         if (dirHandle) {
           let writableRef: FileSystemWritableFileStream | null = null;
           let fileHandleRef: FileSystemFileHandle | null = null;
@@ -1617,20 +2128,41 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
               failed = true;
               workerRef.current?.postMessage({
                 type: "initFile",
-                payload: { fileId: id, mimeType, name: safeName },
+                payload: {
+                  fileId: id,
+                  mimeType,
+                  name: safeName,
+                  size,
+                  trackHash: false,
+                },
               });
             });
 
           recEntry.diskPipeline = {
-            writeChunk(chunk: Uint8Array<ArrayBuffer>) {
+            writeChunk(chunk: Uint8Array<ArrayBuffer>, offset?: number) {
               queue = queue.then(async () => {
                 if (recEntry.cancelled) return;
                 if (writableRef) {
-                  await writableRef.write(chunk);
+                  if (typeof offset === "number") {
+                    await writableRef.write({
+                      type: "write",
+                      position: offset,
+                      data: chunk,
+                    });
+                  } else {
+                    await writableRef.write(chunk);
+                  }
                 } else if (failed) {
                   const copy = chunk.slice();
                   workerRef.current?.postMessage(
-                    { type: "fileChunk", payload: { fileId: id, chunk: copy } },
+                    {
+                      type: "fileChunk",
+                      payload: {
+                        fileId: id,
+                        offset: typeof offset === "number" ? offset : -1,
+                        chunk: copy,
+                      },
+                    },
                     [copy.buffer]
                   );
                 }
@@ -1654,7 +2186,13 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         } else {
           workerRef.current?.postMessage({
             type: "initFile",
-            payload: { fileId: id, mimeType, name: safeName },
+            payload: {
+              fileId: id,
+              mimeType,
+              name: safeName,
+              size,
+              trackHash: true,
+            },
           });
         }
 
@@ -1676,160 +2214,38 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         };
 
         setTimelineFiles((prev) => [newItem, ...prev]);
-      } else if (header.type === "fileTransport/fileChunk") {
-        const { id, offset, bytesTransferred, progress } = header.payload;
-        const rec = receiveEntriesRef.current.get(id);
-        if (!rec || rec.cancelled || rec.paused) return;
 
-        if (offset < rec.receivedBytes) return;
-
-        if (binary && binary.byteLength > 0) {
-          rec.hasher.update(binary);
-          rec.receivedBytes = offset + binary.byteLength;
-
-          if (rec.diskPipeline) {
-            rec.diskPipeline.writeChunk(binary);
-          } else {
-            const transferChunk = binary.slice();
-            workerRef.current?.postMessage(
-              {
-                type: "fileChunk",
-                payload: { fileId: id, chunk: transferChunk },
-              },
-              [transferChunk.buffer]
-            );
+        const queuedEarly = earlyChunksRef.current.get(id);
+        if (queuedEarly && queuedEarly.length > 0) {
+          earlyChunksRef.current.delete(id);
+          for (const item of queuedEarly) {
+            ingestIncomingChunk(recEntry, item.offset, item.chunk, false, 0);
           }
         }
-
-        const isDone = rec.size === 0 ? true : rec.receivedBytes >= rec.size;
-        const computedProgress =
-          rec.size > 0
-            ? Math.min(100, (rec.receivedBytes / rec.size) * 100)
-            : progress;
-
-        const { speedBps, etaSeconds, shouldEmit } = computeTransferMetrics(
-          id,
-          rec.receivedBytes,
-          rec.size,
-          isDone
-        );
-
-        if (shouldEmit) {
-          setTimelineFiles((prev) =>
-            prev.map((file) => {
-              if (
-                file.id !== id ||
-                file.status === "cancelled" ||
-                file.status === "paused"
-              ) {
-                return file;
-              }
-              return {
-                ...file,
-                bytesTransferred: Math.max(rec.receivedBytes, bytesTransferred),
-                progress: isDone ? 100 : computedProgress,
-                speedBps,
-                etaSeconds,
-              };
-            })
-          );
+      } else if (header.type === "fileTransport/fileChunk") {
+        const { id, offset, progress } = header.payload;
+        const rec = receiveEntriesRef.current.get(id);
+        if (!rec) {
+          if (binary && binary.byteLength > 0) {
+            const list = earlyChunksRef.current.get(id) || [];
+            list.push({ offset, chunk: binary.slice() });
+            earlyChunksRef.current.set(id, list);
+          }
+          return;
         }
+        ingestIncomingChunk(
+          rec,
+          offset,
+          binary,
+          rawChunk instanceof ArrayBuffer,
+          progress
+        );
       } else if (header.type === "fileTransport/fileComplete") {
         const { id, sha256 } = header.payload;
         const rec = receiveEntriesRef.current.get(id);
         if (!rec || rec.cancelled) return;
-
-        transferMetricsRef.current.delete(id);
-
-        const finalize = async () => {
-          const actualHash = await rec.hasher.digestHex();
-          if (rec.cancelled) return;
-          const integrity =
-            sha256 && actualHash === sha256 ? "verified" : "mismatch";
-          let savedToDisk = false;
-          if (rec.diskPipeline) {
-            try {
-              const result = await rec.diskPipeline.close();
-              savedToDisk = result.savedToDisk;
-
-              if (result.savedToDisk && result.fileHandle) {
-                completedDiskHandlesRef.current.set(id, result.fileHandle);
-                if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
-                  const diskFile = await result.fileHandle.getFile();
-                  const url = URL.createObjectURL(diskFile);
-                  previewUrlsRef.current.set(id, url);
-                  setTimelineFiles((prev) =>
-                    prev.map((f) =>
-                      f.id === id ? { ...f, previewUrl: url } : f
-                    )
-                  );
-                }
-              } else if (!result.savedToDisk) {
-                if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
-                  workerRef.current?.postMessage({
-                    type: "getPreview",
-                    payload: { fileId: id },
-                  });
-                }
-                if (autoSaveRef.current) {
-                  workerRef.current?.postMessage({
-                    type: "saveFile",
-                    payload: { fileId: id },
-                  });
-                }
-              }
-            } catch {
-              toast.error(`Failed writing ${rec.name} to folder`);
-            }
-          } else {
-            if (getPreviewKind(rec.mimeType, rec.name, rec.size)) {
-              workerRef.current?.postMessage({
-                type: "getPreview",
-                payload: { fileId: id },
-              });
-            }
-            if (autoSaveRef.current) {
-              workerRef.current?.postMessage({
-                type: "saveFile",
-                payload: { fileId: id },
-              });
-            }
-          }
-
-          rec.completed = true;
-
-          setTimelineFiles((prev) =>
-            prev.map((file) =>
-              file.id === id
-                ? {
-                    ...file,
-                    bytesTransferred: rec.size,
-                    progress: 100,
-                    speedBps: 0,
-                    etaSeconds: null,
-                    status: "completed",
-                    integrity,
-                    savedToDisk,
-                  }
-                : file
-            )
-          );
-
-          sendPacketToPeer(peerId, {
-            type: "fileTransport/fileAck",
-            payload: { id },
-          });
-
-          notifySound("received");
-          sendBrowserNotification("File received", `${rec.name} is ready`);
-          if (session?.peerSentDone) {
-            closePeerSession(peerId);
-          } else {
-            schedulePeerCloseCheck(peerId);
-          }
-        };
-
-        void finalize();
+        rec.pendingCompleteSha256 = sha256;
+        tryFinalizeReceive(rec);
       } else if (header.type === "fileTransport/pause") {
         const { fileId, pausedBy } = header.payload;
         transferMetricsRef.current.delete(fileId);
@@ -1863,6 +2279,14 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         const rec = receiveEntriesRef.current.get(fileId);
         if (!rec || rec.cancelled) return;
         rec.paused = false;
+        rec.receivedBytes = rec.contiguousOffset;
+        rec.receivedRanges.clear();
+        if (rec.workerHashed) {
+          workerRef.current?.postMessage({
+            type: "truncateAbove",
+            payload: { fileId, offset: rec.contiguousOffset },
+          });
+        }
         setTimelineFiles((prev) =>
           prev.map((file) =>
             file.id === fileId
@@ -1872,7 +2296,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         );
         sendPacketToPeer(peerId, {
           type: "fileTransport/resumeFrom",
-          payload: { fileId, offset: rec.receivedBytes },
+          payload: { fileId, offset: rec.contiguousOffset },
         });
       } else if (header.type === "fileTransport/resumeFrom") {
         const { fileId, offset } = header.payload;
@@ -1918,10 +2342,11 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         }
       } else if (header.type === "fileTransport/sendingCancelled") {
         const { fileId } = header.payload;
+        earlyChunksRef.current.delete(fileId);
         const rec = receiveEntriesRef.current.get(fileId);
         if (rec) {
           rec.cancelled = true;
-          rec.hasher.dispose();
+          rec.hasher?.dispose();
           if (rec.diskPipeline) {
             void rec.diskPipeline.abort();
           }
@@ -1945,7 +2370,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         if (entry) {
           entry.cancelled = true;
           entry.controller.abort();
-          entry.hasher.dispose();
+          entry.hasher?.dispose();
           sendEntriesRef.current.delete(fileId);
         }
         session?.sendIds.delete(fileId);
@@ -1989,18 +2414,32 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
     },
     [
       closePeerSession,
-      computeTransferMetrics,
       enqueueSendFromOffset,
+      ingestIncomingChunk,
       notifySound,
       schedulePeerCloseCheck,
       sendPacketToPeer,
       syncPeerState,
+      tryFinalizeReceive,
       upsertRecentPeer,
     ]
   );
 
+  useEffect(() => {
+    handleIncomingFrameRef.current = handleIncomingFrame;
+  }, [handleIncomingFrame]);
+
   const attachPeerHandlers = useCallback(
     (peer: SimplePeerInstance, targetPeerId: number, isInitiator: boolean) => {
+      const initialSession = sessionsRef.current.get(targetPeerId);
+      if (initialSession && initialSession.peer === peer && !initialSession.bulkChannel) {
+        initialSession.bulkChannel = createNegotiatedBulkChannel(peer, (data) => {
+          if (!ignoredPeersRef.current.has(peer)) {
+            handleIncomingFrameRef.current(targetPeerId, data);
+          }
+        });
+      }
+
       peer.on("signal", (signal: SignalData) => {
         if (ignoredPeersRef.current.has(peer)) return;
         const session = sessionsRef.current.get(targetPeerId);
@@ -2023,6 +2462,8 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         }
       });
 
+      let isDirectActive: () => boolean = () => false;
+
       peer.on("connect", () => {
         if (ignoredPeersRef.current.has(peer)) return;
         const session = sessionsRef.current.get(targetPeerId);
@@ -2036,6 +2477,23 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         session.lastUsedAt = Date.now();
         session.peerSentDone = false;
         configureDataChannel(peer);
+
+        isDirectActive = attachDirectDataChannelReceiver(peer, (data) => {
+          if (!ignoredPeersRef.current.has(peer)) {
+            handleIncomingFrame(targetPeerId, data);
+          }
+        });
+
+        const updateStatsFromPeer = () => {
+          if (ignoredPeersRef.current.has(peer) || !peer.connected) return;
+          void probePeerConnectionStats(peer).then((stats) => {
+            if (stats && !ignoredPeersRef.current.has(peer)) {
+              setConnectionStats(stats);
+            }
+          });
+        };
+        updateStatsFromPeer();
+        window.setTimeout(updateStatsFromPeer, 1500);
 
         const knownNick =
           session.nickname ||
@@ -2055,7 +2513,11 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
             peer,
             encodeFrame({
               type: "peer/hello",
-              payload: { nickname: nick, compactChunks: true },
+              payload: {
+                nickname: nick,
+                compactChunks: true,
+                unorderedBulk: Boolean(session.bulkChannel),
+              },
             })
           );
         } catch {
@@ -2085,6 +2547,14 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
           snap.receives.forEach(({ entry, timeline }) => {
             entry.paused = false;
+            entry.receivedBytes = entry.contiguousOffset;
+            entry.receivedRanges.clear();
+            if (entry.workerHashed) {
+              workerRef.current?.postMessage({
+                type: "truncateAbove",
+                payload: { fileId: entry.id, offset: entry.contiguousOffset },
+              });
+            }
             receiveEntriesRef.current.set(entry.id, entry);
             restoredFiles.push({
               ...timeline,
@@ -2096,7 +2566,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
               name: entry.name,
               relativePath: entry.relativePath,
               size: entry.size,
-              receivedBytes: entry.receivedBytes,
+              receivedBytes: entry.contiguousOffset,
             });
           });
 
@@ -2129,9 +2599,11 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         }, 0);
       });
 
-      peer.on("data", (chunk: unknown) =>
-        handleIncomingFrame(targetPeerId, chunk)
-      );
+      peer.on("data", (chunk: unknown) => {
+        if (!isDirectActive()) {
+          handleIncomingFrame(targetPeerId, chunk);
+        }
+      });
 
       peer.on("error", (err: Error & { code?: string }) => {
         const session = sessionsRef.current.get(targetPeerId);
@@ -2524,7 +2996,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
           relativePath: cleanPath,
           mimeType,
           offset: 0,
-          hasher: new AsyncSha256(),
+          hasher: undefined,
           controller: new AbortController(),
           paused: false,
           cancelled: false,
@@ -2823,7 +3295,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
         const pid = entry.peerId;
         entry.cancelled = true;
         entry.controller.abort();
-        entry.hasher.dispose();
+        entry.hasher?.dispose();
         sendEntriesRef.current.delete(fileId);
         const sess = sessionsRef.current.get(pid);
         sess?.sendIds.delete(fileId);
@@ -2852,7 +3324,7 @@ export const WebRTCProvider: FC<{ children: ReactNode }> = ({ children }) => {
       if (rec) {
         const pid = rec.peerId;
         rec.cancelled = true;
-        rec.hasher.dispose();
+        rec.hasher?.dispose();
         if (rec.diskPipeline) {
           void rec.diskPipeline.abort();
         }

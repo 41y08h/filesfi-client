@@ -12,8 +12,43 @@ export interface StreamFileOptions {
   ) => void;
 }
 
-const DEFAULT_CHUNK_SIZE = 64 * 1024;
-const YIELD_INTERVAL_CHUNKS = 64;
+const DEFAULT_CHUNK_SIZE = 16 * 1024;
+const READ_AHEAD_SLOTS = 8;
+const YIELD_INTERVAL_CHUNKS = 256;
+
+function createYieldScheduler(): {
+  yieldToEventLoop: () => Promise<void>;
+  dispose: () => void;
+} {
+  if (typeof MessageChannel !== "undefined") {
+    const channel = new MessageChannel();
+    let resolver: (() => void) | null = null;
+    channel.port1.onmessage = () => {
+      const fn = resolver;
+      resolver = null;
+      fn?.();
+    };
+    return {
+      yieldToEventLoop: () =>
+        new Promise<void>((resolve) => {
+          resolver = resolve;
+          channel.port2.postMessage(null);
+        }),
+      dispose: () => {
+        channel.port1.onmessage = null;
+        channel.port1.close();
+        channel.port2.close();
+      },
+    };
+  }
+  return {
+    yieldToEventLoop: () =>
+      new Promise<void>((resolve) => {
+        globalThis.setTimeout(resolve, 0);
+      }),
+    dispose: () => {},
+  };
+}
 
 /**
  * Streams a File sequentially starting at `startOffset` with single-chunk
@@ -38,48 +73,66 @@ export async function streamFileInChunks(
     return { finished: true, offset: 0 };
   }
 
-  const readSlice = (start: number): Promise<ArrayBuffer> => {
-    const end = Math.min(start + chunkSize, file.size);
-    return blobToArrayBuffer(file.slice(start, end, file.type));
-  };
+  const readAheadQueue: Array<{
+    start: number;
+    end: number;
+    promise: Promise<ArrayBuffer>;
+  }> = [];
+  let nextPrefetchOffset = offset;
 
-  let nextReadPromise: Promise<ArrayBuffer> | null = readSlice(offset);
-  let chunksSinceYield = 0;
-
-  while (offset < file.size && nextReadPromise) {
-    if (signal.aborted) return { finished: false, offset };
-
-    const chunkStart = offset;
-    const endPosition = Math.min(chunkStart + chunkSize, file.size);
-    const currentPromise = nextReadPromise;
-
-    // Prefetch next chunk concurrently while awaiting disk/channel
-    nextReadPromise = endPosition < file.size ? readSlice(endPosition) : null;
-
-    const buffer = await currentPromise;
-    if (signal.aborted) return { finished: false, offset };
-
-    if (waitForDrain && (!isBackpressured || isBackpressured())) {
-      await waitForDrain();
-      if (signal.aborted) return { finished: false, offset };
-    }
-
-    offset = endPosition;
-    const progress = offset >= file.size ? 100 : (offset / file.size) * 100;
-
-    onChunk(new Uint8Array(buffer), {
-      offset: chunkStart,
-      bytesSent: offset,
-      progress,
-    });
-
-    chunksSinceYield += 1;
-    if (chunksSinceYield >= YIELD_INTERVAL_CHUNKS && offset < file.size) {
-      chunksSinceYield = 0;
-      await new Promise<void>((resolve) => {
-        globalThis.setTimeout(resolve, 0);
+  const fillPrefetchQueue = () => {
+    while (
+      readAheadQueue.length < READ_AHEAD_SLOTS &&
+      nextPrefetchOffset < file.size
+    ) {
+      const start = nextPrefetchOffset;
+      const end = Math.min(start + chunkSize, file.size);
+      nextPrefetchOffset = end;
+      readAheadQueue.push({
+        start,
+        end,
+        promise: blobToArrayBuffer(file.slice(start, end, file.type)),
       });
     }
+  };
+
+  const scheduler = createYieldScheduler();
+  let chunksSinceYield = 0;
+
+  try {
+    fillPrefetchQueue();
+
+    while (readAheadQueue.length > 0) {
+      if (signal.aborted) return { finished: false, offset };
+
+      const slot = readAheadQueue.shift()!;
+      fillPrefetchQueue();
+
+      const buffer = await slot.promise;
+      if (signal.aborted) return { finished: false, offset };
+
+      if (waitForDrain && (!isBackpressured || isBackpressured())) {
+        await waitForDrain();
+        if (signal.aborted) return { finished: false, offset };
+      }
+
+      offset = slot.end;
+      const progress = offset >= file.size ? 100 : (offset / file.size) * 100;
+
+      onChunk(new Uint8Array(buffer), {
+        offset: slot.start,
+        bytesSent: offset,
+        progress,
+      });
+
+      chunksSinceYield += 1;
+      if (chunksSinceYield >= YIELD_INTERVAL_CHUNKS && offset < file.size) {
+        chunksSinceYield = 0;
+        await scheduler.yieldToEventLoop();
+      }
+    }
+  } finally {
+    scheduler.dispose();
   }
 
   return { finished: true, offset };
